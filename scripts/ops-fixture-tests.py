@@ -258,6 +258,14 @@ file.write_text(json.dumps(data))
         self.assertIn("workflow_dispatch:", manual)
         self.assertNotIn("types: [published]", manual)
 
+    def test_docker_dependency_layer_preserves_workspace_lockfile(self):
+        dockerfile = (ROOT / "config/Dockerfile").read_text()
+        self.assertIn("COPY xtask/Cargo.toml xtask/Cargo.toml", dockerfile)
+        self.assertIn("xtask/src/main.rs", dockerfile)
+        self.assertIn("touch src/lib.rs", dockerfile)
+        self.assertNotIn("Strip xtask workspace member", dockerfile)
+        self.assertIn("cargo build --release --locked -p synapse", dockerfile)
+
 
 if __name__ == "__main__":
     unittest.main()
