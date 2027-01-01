@@ -36,7 +36,7 @@ The examples below are independent calls, one per line.
 ### `flux` — Docker infrastructure management
 
 The `flux_*` family manages Docker hosts, containers, images, networks, volumes, and
-Compose stacks. For operations with optional `host`, omitting it can fan out to multiple hosts. Check each operation’s required fields.
+Compose stacks. For operations with optional `host`, omitting it can fan out to multiple hosts. Check each operation's required fields.
 
 #### `docker` — Docker daemon (9 subactions)
 
