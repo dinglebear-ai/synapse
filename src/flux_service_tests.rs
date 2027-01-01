@@ -86,11 +86,7 @@ impl SshExecutor for MockComposeExec {
             "find" => self.find_stdout.clone(),
             "python3" => {
                 let name = self.cat_stdout.strip_prefix("name: ").map(str::trim);
-                let names: std::collections::HashMap<_, _> = args
-                    .iter()
-                    .skip(2)
-                    .filter_map(|path| name.map(|name| (*path, name)))
-                    .collect();
+                let names: Vec<_> = args.iter().skip(2).map(|_| name).collect();
                 serde_json::to_string(&names).unwrap()
             }
             "cat" => {

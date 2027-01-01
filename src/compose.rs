@@ -69,7 +69,7 @@ pub const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(60);
 /// Resolve Compose names using the target's own Compose interpolation and
 /// environment precedence. Only project names leave the remote helper, never
 /// the rendered configuration. Bound each child and the complete batch.
-const COMPOSE_NAME_BATCH_SCRIPT: &str = r#"import json, os, selectors, subprocess, sys, time
+const COMPOSE_NAME_BATCH_SCRIPT: &str = r#"import json, os, re, selectors, subprocess, sys, time
 def project_name(path, batch_deadline):
     deadline = min(batch_deadline, time.monotonic() + 5)
     if deadline <= time.monotonic():
@@ -98,7 +98,7 @@ def project_name(path, batch_deadline):
         if child.wait(timeout=max(0, deadline - time.monotonic())) != 0:
             return None
         name = json.loads(data).get("name")
-        return name if isinstance(name, str) and name else None
+        return name if isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,254}", name) else None
     except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
         return None
     finally:
@@ -107,7 +107,8 @@ def project_name(path, batch_deadline):
             child.wait()
         child.stdout.close()
 end = time.monotonic() + 20
-results = {path: project_name(path, end) for path in sys.argv[1:]}
+# Preserve input order without echoing full paths into the capped SSH response.
+results = [project_name(path, end) for path in sys.argv[1:]]
 print(json.dumps(results, separators=(',', ':')))
 "#;
 
@@ -484,26 +485,51 @@ impl ComposeDiscovery {
         Ok(())
     }
 
-    /// Resolve effective compose names in one remote process.
+    /// Resolve effective names in bounded batches. At most 32 ASCII names of
+    /// 255 characters each fit comfortably under the 16 KiB transport cap.
     async fn read_compose_names(
         &self,
         host: &HostConfig,
         files: &[String],
     ) -> Result<std::collections::HashMap<String, Option<String>>> {
-        if files.is_empty() {
-            return Ok(std::collections::HashMap::new());
+        const BATCH_SIZE: usize = 32;
+        let mut names = std::collections::HashMap::with_capacity(files.len());
+        for chunk in files.chunks(BATCH_SIZE) {
+            let mut args = Vec::with_capacity(chunk.len() + 2);
+            args.push("-c");
+            args.push(COMPOSE_NAME_BATCH_SCRIPT);
+            args.extend(chunk.iter().map(String::as_str));
+            let batch = async {
+                let output = self
+                    .ssh
+                    .exec(host, "python3", &args)
+                    .await?
+                    .require_success("resolve compose names")?;
+                let reply: Vec<Option<String>> = serde_json::from_str(&output.stdout)
+                    .map_err(|_| anyhow::anyhow!("invalid compose name discovery reply"))?;
+                anyhow::ensure!(
+                    reply.len() == chunk.len(),
+                    "incomplete compose name discovery reply"
+                );
+                anyhow::ensure!(
+                    reply.iter().flatten().all(|name| name.len() <= 255),
+                    "compose name discovery reply exceeded name limit"
+                );
+                Ok::<_, anyhow::Error>(reply)
+            }
+            .await;
+            match batch {
+                Ok(reply) => names.extend(chunk.iter().cloned().zip(reply)),
+                Err(error) if names.is_empty() => return Err(error),
+                Err(_) => {
+                    // Keep successful preceding results, but the scan will mark
+                    // missing names incomplete and avoid caching partial state.
+                    tracing::warn!(host = %host.name, "compose name resolution batch incomplete");
+                    break;
+                }
+            }
         }
-        let mut args = Vec::with_capacity(files.len() + 2);
-        args.push("-c");
-        args.push(COMPOSE_NAME_BATCH_SCRIPT);
-        args.extend(files.iter().map(String::as_str));
-        let output = self
-            .ssh
-            .exec(host, "python3", &args)
-            .await?
-            .require_success("resolve compose names")?;
-        serde_json::from_str(&output.stdout)
-            .map_err(|_| anyhow::anyhow!("invalid compose name discovery reply"))
+        Ok(names)
     }
 
     #[cfg(test)]

@@ -22,6 +22,8 @@ struct MockExec {
     /// Explicit compose names returned by the remote batch parser.
     names: std::collections::HashMap<String, String>,
     fail_names: bool,
+    fail_after_name_batches: Option<usize>,
+    name_calls: AtomicUsize,
     partial_find: bool,
     calls: AtomicUsize,
     find_calls: AtomicUsize,
@@ -35,6 +37,8 @@ impl MockExec {
             ls_stdout: String::new(),
             names: std::collections::HashMap::new(),
             fail_names: false,
+            fail_after_name_batches: None,
+            name_calls: AtomicUsize::new(0),
             partial_find: false,
             calls: AtomicUsize::new(0),
             find_calls: AtomicUsize::new(0),
@@ -84,22 +88,23 @@ impl SshExecutor for MockExec {
                 (self.ls_stdout.clone(), Some(0))
             }
             "python3" => {
-                let names: std::collections::HashMap<&str, String> = args[2..]
+                let names: Vec<String> = args[2..]
                     .iter()
                     .map(|path| {
-                        (
-                            *path,
-                            self.names
-                                .get(*path)
-                                .cloned()
-                                .unwrap_or_else(|| project_name_from_path(path)),
-                        )
+                        self.names
+                            .get(*path)
+                            .cloned()
+                            .unwrap_or_else(|| project_name_from_path(path))
                     })
                     .collect();
-                (
-                    serde_json::to_string(&names).unwrap(),
-                    Some(if self.fail_names { 1 } else { 0 }),
-                )
+                let reply = serde_json::to_string(&names).unwrap();
+                assert!(reply.len() < 16_384, "fixture reply exceeded transport cap");
+                let batch = self.name_calls.fetch_add(1, Ordering::SeqCst);
+                let failed = self.fail_names
+                    || self
+                        .fail_after_name_batches
+                        .is_some_and(|limit| batch >= limit);
+                (reply, Some(if failed { 1 } else { 0 }))
             }
             other => panic!("unexpected program in mock: {other}"),
         };
@@ -186,9 +191,8 @@ JSON
         .output()
         .unwrap();
     assert!(output.status.success());
-    let names: std::collections::HashMap<String, String> =
-        serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(names.get(path).map(String::as_str), Some("production"));
+    let names: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(names, vec!["production"]);
     assert!(!String::from_utf8_lossy(&output.stdout).contains("test-only"));
 }
 
@@ -391,7 +395,7 @@ impl SshExecutor for BlockingDiscoveryExec {
             }
             "docker" => String::new(),
             "find" => "/compose/alpha/compose.yml\n".into(),
-            "python3" => serde_json::json!({args[2]: "alpha"}).to_string(),
+            "python3" => serde_json::json!(["alpha"]).to_string(),
             other => panic!("unexpected program in mock: {other}"),
         };
         Ok(CommandOutput {
@@ -561,4 +565,42 @@ async fn scan_identity_change_is_rejected_before_an_operation() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("identity changed"));
+}
+
+#[tokio::test]
+async fn compose_name_resolution_chunks_large_replies_below_transport_cap() {
+    let paths: Vec<String> = (0..100)
+        .map(|i| format!("/compose/{i}/compose.yml"))
+        .collect();
+    let mut mock = MockExec::new().with_ls("").with_find(paths.join("\n"));
+    for (i, path) in paths.iter().enumerate() {
+        mock = mock.with_name(path, format!("p{i}-{}", "a".repeat(245)));
+    }
+    let mock = Arc::new(mock);
+    let discovery = ComposeDiscovery::new(mock.clone());
+    let projects = discovery
+        .list(&host_with_paths(&["/compose"]))
+        .await
+        .unwrap();
+    assert_eq!(projects.len(), 100);
+    assert_eq!(mock.total_calls(), 6, "ls + find + 4 bounded name batches");
+}
+
+#[tokio::test]
+async fn failed_later_name_batch_returns_prior_results_without_caching_them() {
+    let paths: Vec<String> = (0..40)
+        .map(|i| format!("/compose/{i}/compose.yml"))
+        .collect();
+    let mut mock = MockExec::new().with_ls("").with_find(paths.join("\n"));
+    mock.fail_after_name_batches = Some(1);
+    let mock = Arc::new(mock);
+    let discovery = ComposeDiscovery::new(mock.clone());
+    let host = host_with_paths(&["/compose"]);
+    assert_eq!(discovery.list(&host).await.unwrap().len(), 32);
+    let calls = mock.total_calls();
+    assert!(discovery.list(&host).await.is_err());
+    assert!(
+        mock.total_calls() > calls,
+        "partial discovery must not be cached"
+    );
 }
