@@ -24,7 +24,8 @@ Maintenance and automation scripts for the template. Shell scripts are written f
 | `generate-cli.sh` | Generate a standalone CLI for this server via mcporter (requires running server). |
 | `pre-release-check.sh` | Full release-readiness gate, including schema/OpenAPI/scaffold contract drift checks. |
 | `refresh-docs.sh` | Refresh ignored reference docs with Axon/Repomix. |
-| `repair.sh` | Stop, rebuild, and restart the service via systemd or Docker Compose. |
+| `repair.sh` | Build before activation, verify readiness, and restore the previous binary or image on failure. |
+| `ops-fixture-tests.py` | Offline installer, repair, Docker workspace, staged release, and Registry workflow regression fixtures. |
 | `run-ascii-check.sh` | Collect tracked files and run `asciicheck.py`; pass `--fix` to rewrite in place. |
 | `sync-cargo.sh` | Sync `Cargo.lock` into plugin data directories. |
 | `test-mcp-auth.sh` | Smoke-test HTTP MCP bearer auth. |
@@ -240,7 +241,11 @@ bash scripts/repair.sh
 just repair
 ```
 
-Stops, rebuilds, and restarts the `synapse` service. Detects the active service manager automatically: prefers the `synapse.service` systemd user unit, then falls back to Docker Compose. Useful after an in-place binary update without a full `docker compose build`.
+Repairs exactly one active systemd or Compose deployment. It keeps the old service running during the build, saves the prior binary or image, activates the candidate, and verifies `/ready` before declaring success. Failed activation attempts restore the saved artifact and verify readiness; simultaneous or ambiguous active deployments are rejected. Use only for an explicitly approved service repair.
+
+### `ops-fixture-tests.py`
+
+Run `python3 scripts/ops-fixture-tests.py` for offline mocked operational regressions. This CI check does not install binaries, run services or publish releases.
 
 ### `run-ascii-check.sh`
 
