@@ -10,6 +10,7 @@ import {
   getBearerToken,
   getCapabilities,
   getHealth,
+  getReady,
   getStatus,
   type StatusResult,
 } from "@/lib/api";
@@ -35,6 +36,13 @@ const QUICK_ACTIONS: ReadonlyArray<{ id: string; label: string; scope: ActionSco
 export default function DashboardPage() {
   const [health, setHealth] = useState<HealthState>("loading");
   const [serverStatus, setServerStatus] = useState<StatusResult | null>(null);
+  const [statusStale, setStatusStale] = useState(true);
+  const [statusCheckedAt, setStatusCheckedAt] = useState<string | null>(null);
+  const [healthCheckedAt, setHealthCheckedAt] = useState<string | null>(null);
+  const [readiness, setReadiness] = useState<"checking" | "ready" | "not_ready" | "unreachable">(
+    "checking",
+  );
+  const [readyCheckedAt, setReadyCheckedAt] = useState<string | null>(null);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [quickActionError, setQuickActionError] = useState<string | null>(null);
@@ -50,28 +58,47 @@ export default function DashboardPage() {
     const res = await getHealth(signal);
     if (signal?.aborted) return;
     setHealth(res.data?.status === "ok" ? "ok" : "error");
+    setHealthCheckedAt(new Date().toLocaleTimeString());
   }, []);
 
   const checkStatus = useCallback(async (signal?: AbortSignal) => {
     const res = await getStatus(signal);
     if (signal?.aborted) return;
-    if (res.data) setServerStatus(res.data);
+    if (res.data && typeof res.data.status === "string") {
+      setServerStatus(res.data);
+      setStatusCheckedAt(new Date().toLocaleTimeString());
+      setStatusStale(false);
+    } else {
+      setStatusStale(true);
+    }
+  }, []);
+
+  const checkReadiness = useCallback(async (signal?: AbortSignal) => {
+    const res = await getReady(signal);
+    if (signal?.aborted) return;
+    setReadiness(
+      res.data?.status === "ready" ? "ready" : res.status === 503 ? "not_ready" : "unreachable",
+    );
+    setReadyCheckedAt(new Date().toLocaleTimeString());
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
-      await checkHealth(controller.signal);
+      await Promise.all([
+        checkHealth(controller.signal),
+        checkStatus(controller.signal),
+        checkReadiness(controller.signal),
+      ]);
       if (!controller.signal.aborted) timer = setTimeout(poll, 10_000);
     };
     void poll();
-    void checkStatus(controller.signal);
     return () => {
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [checkHealth, checkStatus]);
+  }, [checkHealth, checkStatus, checkReadiness]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -113,13 +140,15 @@ export default function DashboardPage() {
 
   useEffect(() => {
     mountedRef.current = true;
+    let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
       await refreshActivity();
-      if (mountedRef.current) timer = setTimeout(poll, 5_000);
+      if (active) timer = setTimeout(poll, 5_000);
     };
     void poll();
     return () => {
+      active = false;
       mountedRef.current = false;
       activityControllerRef.current?.abort();
       for (const controller of actionControllersRef.current.values()) controller.abort();
@@ -170,7 +199,7 @@ export default function DashboardPage() {
   };
 
   const statusLabel: Record<HealthState, string> = {
-    ok: "Healthy",
+    ok: "Reachable",
     error: "Unreachable",
     loading: "Checking…",
   };
@@ -197,7 +226,7 @@ export default function DashboardPage() {
 
       {/* Status cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card title="Server Health">
+        <Card title="Liveness & readiness">
           <div className="flex items-center gap-2">
             <div
               style={{
@@ -215,7 +244,26 @@ export default function DashboardPage() {
           <p
             style={{ color: "var(--aurora-text-muted)", fontSize: "0.75rem", marginTop: "0.5rem" }}
           >
-            Polls {WEB_APP_CONFIG.healthEndpoint} every 10s
+            Liveness checked: {healthCheckedAt ?? "Not checked"}
+          </p>
+          <p
+            style={{
+              color: readiness === "ready" ? "var(--aurora-success)" : "var(--aurora-text-muted)",
+              fontSize: "0.85rem",
+            }}
+          >
+            Host topology readiness:{" "}
+            {readiness === "ready"
+              ? "Ready"
+              : readiness === "not_ready"
+                ? "Not ready"
+                : readiness === "unreachable"
+                  ? "Unavailable"
+                  : "Checking…"}
+          </p>
+          <p style={{ color: "var(--aurora-text-muted)", fontSize: "0.75rem" }}>
+            Ready checked: {readyCheckedAt ?? "Not checked"}. Remote host reachability is not
+            verified by readiness.
           </p>
         </Card>
 
@@ -241,13 +289,17 @@ export default function DashboardPage() {
           <p
             style={{
               color:
-                serverStatus?.status === "ok"
+                !statusStale && serverStatus?.status === "ok"
                   ? "var(--aurora-success)"
                   : "var(--aurora-text-muted)",
               fontWeight: 600,
             }}
           >
-            {serverStatus?.status ?? "—"}
+            {serverStatus?.status ?? "Unknown"}
+            {statusStale && serverStatus ? " (stale)" : ""}
+          </p>
+          <p style={{ color: "var(--aurora-text-muted)", fontSize: "0.75rem" }}>
+            Last status: {statusCheckedAt ?? "Not checked"}
           </p>
           {serverStatus?.note && (
             <p

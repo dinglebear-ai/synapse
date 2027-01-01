@@ -84,6 +84,15 @@ impl SshExecutor for MockComposeExec {
         let stdout = match program {
             "docker" => self.ls_stdout.clone(),
             "find" => self.find_stdout.clone(),
+            "python3" => {
+                let name = self.cat_stdout.strip_prefix("name: ").map(str::trim);
+                let names: std::collections::HashMap<_, _> = args
+                    .iter()
+                    .skip(2)
+                    .filter_map(|path| name.map(|name| (*path, name)))
+                    .collect();
+                serde_json::to_string(&names).unwrap()
+            }
             "cat" => {
                 if args.last().is_some() {
                     self.cat_stdout.clone()

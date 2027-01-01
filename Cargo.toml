@@ -142,7 +142,7 @@ futures-util = "0.3"
 include_dir = { version = "0.7", optional = true }
 
 # Descriptor-relative filesystem access for Scout read-root confinement.
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [features]
 default = ["web"]

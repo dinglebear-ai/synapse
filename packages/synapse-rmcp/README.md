@@ -2,12 +2,12 @@
 
 Host, Docker, Compose, SSH, logs, ZFS, and file operations over MCP and CLI.
 
-Synapse is a full-parity Rust port of
+Synapse is a Rust port of
 [synapse-mcp](https://github.com/dinglebear-ai/synapse-mcp), built with the
 [rmcp](https://github.com/modelcontextprotocol/rust-sdk) framework.
 
 The server exposes two MCP tools (`flux` and `scout`) plus equivalent CLI
-commands, covering all 59 production actions from the original TypeScript server.
+commands, with a versioned action-level compatibility fixture. See [known parity gaps](#known-parity-gaps) for features that are not ported.
 
 ## Contents
 
@@ -435,9 +435,7 @@ present; local operator usage can stay on stdio.
 
 ## Known Parity Gaps
 
-`synapse` achieves **action-level parity** with `synapse-mcp` — all 59
-production actions from `synapse-mcp/docs/INVENTORY.md` are implemented. However,
-the following features from the original TypeScript server are **not yet ported**:
+The predecessor inventory is not available in a clean checkout. CI verifies the versioned Rust action table (59 unique actions), not the original TypeScript implementation. The following original features are **not yet ported**:
 
 ### Not ported
 
@@ -540,7 +538,7 @@ Useful docs:
 - `docs/CONFIG.md` for environment and auth
 - `docs/QUICKSTART.md` for local smoke tests
 - `plugins/synapse/skills/synapse/SKILL.md` for agent usage guidance
-- `tests/parity.rs` for automated parity verification against synapse-mcp INVENTORY
+- `tests/parity.rs` for required parity verification against the versioned compatibility fixture
 
 ## Documentation
 
@@ -590,3 +588,7 @@ The self-contained local packs live in `plugins/synapse/claude` and `plugins/syn
 ### Native release architecture
 
 Release assets target Linux x86_64 and native Apple Silicon macOS arm64. The package launcher and shell installer select the matching checksummed archive; existing unsupported architectures remain unsupported. The hosted macOS job validates the binary is ARM64 and runs its version command.
+
+`SYNAPSE_MCP_YOLO` is an alias of the existing loopback-only confirmation override `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`. Both default off; if explicitly configured with conflicting values, startup fails. This alias does not grant authentication scopes or change binding restrictions or any existing protected operation policy.
+
+Native macOS supports remote workflows; Linux-specific local descriptor-confined file and command paths explicitly report unsupported until a native confinement backend is implemented. No path-based fallback is used. Host health metrics relying on Linux system facilities are not advertised as portable.

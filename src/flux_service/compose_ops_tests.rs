@@ -81,14 +81,15 @@ impl super::super::host::HostExec for MockExec {
         *self.last_args.lock().unwrap() = full;
 
         // Build the lookup key: "docker compose <subcommand>".
-        // argv layout: docker compose -f <config_file> <subcommand> [flags…]
-        // args[] (excluding program "docker"):
-        //   args[0] = "compose", args[1] = "-f", args[2] = config_file
-        //   args[3] = subcommand
+        // argv layout: compose -p <project> [-f <config_file>]... <subcommand> [flags…].
         let sub = if args.get(1) == Some(&"ls") {
             "ls"
         } else {
-            args.get(3).copied().unwrap_or("")
+            args.iter()
+                .skip(3)
+                .copied()
+                .find(|a| *a != "-f" && !a.starts_with('/'))
+                .unwrap_or("")
         };
         let key = format!("{program} compose {sub}");
         let responses = self.responses.lock().unwrap();
@@ -174,15 +175,17 @@ const CONFIG: &str = "/compose/myapp/docker-compose.yml";
 async fn up_argv_is_correct() {
     let exec = MockExec::new();
     exec.add_compose("up", "");
-    let _: anyhow::Result<serde_json::Value> = up_on_host(&exec, HOST, PROJECT, CONFIG).await;
+    let _: anyhow::Result<serde_json::Value> = up_on_host(&exec, HOST, PROJECT, &[CONFIG]).await;
     let argv = exec.last_argv();
     // Expected: docker compose -f /compose/myapp/docker-compose.yml up -d
     assert_eq!(argv[0], "docker");
     assert_eq!(argv[1], "compose");
-    assert_eq!(argv[2], "-f");
-    assert_eq!(argv[3], CONFIG);
-    assert_eq!(argv[4], "up");
-    assert_eq!(argv[5], "-d");
+    assert_eq!(argv[2], "--project-name");
+    assert_eq!(argv[3], PROJECT);
+    assert_eq!(argv[4], "-f");
+    assert_eq!(argv[5], CONFIG);
+    assert_eq!(argv[6], "up");
+    assert_eq!(argv[7], "-d");
 }
 
 #[tokio::test]
@@ -190,9 +193,9 @@ async fn down_argv_no_volumes() {
     let exec = MockExec::new();
     exec.add_compose("down", "");
     let _: anyhow::Result<serde_json::Value> =
-        down_on_host(&exec, HOST, PROJECT, CONFIG, false).await;
+        down_on_host(&exec, HOST, PROJECT, &[CONFIG], false).await;
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "down");
+    assert_eq!(argv[6], "down");
     assert!(!argv.contains(&"--volumes".to_owned()));
 }
 
@@ -201,9 +204,9 @@ async fn down_argv_with_volumes() {
     let exec = MockExec::new();
     exec.add_compose("down", "");
     let _: anyhow::Result<serde_json::Value> =
-        down_on_host(&exec, HOST, PROJECT, CONFIG, true).await;
+        down_on_host(&exec, HOST, PROJECT, &[CONFIG], true).await;
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "down");
+    assert_eq!(argv[6], "down");
     assert!(argv.contains(&"--volumes".to_owned()));
 }
 
@@ -211,18 +214,20 @@ async fn down_argv_with_volumes() {
 async fn restart_argv_is_correct() {
     let exec = MockExec::new();
     exec.add_compose("restart", "");
-    let _: anyhow::Result<serde_json::Value> = restart_on_host(&exec, HOST, PROJECT, CONFIG).await;
+    let _: anyhow::Result<serde_json::Value> =
+        restart_on_host(&exec, HOST, PROJECT, &[CONFIG]).await;
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "restart");
+    assert_eq!(argv[6], "restart");
 }
 
 #[tokio::test]
 async fn recreate_argv_is_force_recreate() {
     let exec = MockExec::new();
     exec.add_compose("up", "");
-    let _: anyhow::Result<serde_json::Value> = recreate_on_host(&exec, HOST, PROJECT, CONFIG).await;
+    let _: anyhow::Result<serde_json::Value> =
+        recreate_on_host(&exec, HOST, PROJECT, &[CONFIG]).await;
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "up");
+    assert_eq!(argv[6], "up");
     assert!(argv.contains(&"-d".to_owned()));
     assert!(argv.contains(&"--force-recreate".to_owned()));
 }
@@ -237,10 +242,10 @@ async fn logs_argv_tail_and_since() {
         service: None,
     };
     let result: anyhow::Result<serde_json::Value> =
-        logs_on_host(&exec, HOST, PROJECT, CONFIG, &opts).await;
+        logs_on_host(&exec, HOST, PROJECT, &[CONFIG], &opts).await;
     let result = result.unwrap();
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "logs");
+    assert_eq!(argv[6], "logs");
     assert!(argv.contains(&"--tail".to_owned()));
     assert!(argv.contains(&"100".to_owned()));
     assert!(argv.contains(&"--since".to_owned()));
@@ -258,7 +263,7 @@ async fn logs_argv_service_filter() {
         service: Some("web".to_owned()),
     };
     let _: anyhow::Result<serde_json::Value> =
-        logs_on_host(&exec, HOST, PROJECT, CONFIG, &opts).await;
+        logs_on_host(&exec, HOST, PROJECT, &[CONFIG], &opts).await;
     let argv = exec.last_argv();
     assert_eq!(&argv[argv.len() - 2..], &["--", "web"]);
 }
@@ -268,10 +273,10 @@ async fn build_argv_no_service() {
     let exec = MockExec::new();
     exec.add_compose("build", "");
     let _: anyhow::Result<serde_json::Value> =
-        build_on_host(&exec, HOST, PROJECT, CONFIG, None).await;
+        build_on_host(&exec, HOST, PROJECT, &[CONFIG], None).await;
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "build");
-    assert_eq!(argv.len(), 5); // no service appended
+    assert_eq!(argv[6], "build");
+    assert_eq!(argv.len(), 7); // no service appended
 }
 
 #[tokio::test]
@@ -279,7 +284,7 @@ async fn build_argv_with_service() {
     let exec = MockExec::new();
     exec.add_compose("build", "");
     let _: anyhow::Result<serde_json::Value> =
-        build_on_host(&exec, HOST, PROJECT, CONFIG, Some("worker")).await;
+        build_on_host(&exec, HOST, PROJECT, &[CONFIG], Some("worker")).await;
     let argv = exec.last_argv();
     assert_eq!(&argv[argv.len() - 2..], &["--", "worker"]);
 }
@@ -289,22 +294,22 @@ async fn pull_argv_is_correct() {
     let exec = MockExec::new();
     exec.add_compose("pull", "");
     let _: anyhow::Result<serde_json::Value> =
-        pull_on_host(&exec, HOST, PROJECT, CONFIG, None).await;
+        pull_on_host(&exec, HOST, PROJECT, &[CONFIG], None).await;
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "pull");
+    assert_eq!(argv[6], "pull");
 }
 
 #[tokio::test]
 async fn service_names_are_option_terminated_and_validated() {
     let exec = MockExec::new();
     exec.add_compose("ps", "{}");
-    status_on_host(&exec, HOST, PROJECT, CONFIG, Some("web-1"))
+    status_on_host(&exec, HOST, PROJECT, &[CONFIG], Some("web-1"))
         .await
         .unwrap();
     let argv = exec.last_argv();
     assert_eq!(&argv[argv.len() - 2..], &["--", "web-1"]);
 
-    let error = status_on_host(&exec, HOST, PROJECT, CONFIG, Some("--all"))
+    let error = status_on_host(&exec, HOST, PROJECT, &[CONFIG], Some("--all"))
         .await
         .unwrap_err();
     assert!(error.to_string().contains("invalid compose service"));
@@ -314,14 +319,20 @@ async fn service_names_are_option_terminated_and_validated() {
 async fn build_and_pull_reject_option_like_services_before_io() {
     let exec = MockExec::new();
     assert!(
-        build_on_host(&exec, HOST, PROJECT, CONFIG, Some("-q"))
+        build_on_host(&exec, HOST, PROJECT, &[CONFIG], Some("-q"))
             .await
             .is_err()
     );
     assert!(
-        pull_on_host(&exec, HOST, PROJECT, CONFIG, Some("--ignore-pull-failures"))
-            .await
-            .is_err()
+        pull_on_host(
+            &exec,
+            HOST,
+            PROJECT,
+            &[CONFIG],
+            Some("--ignore-pull-failures")
+        )
+        .await
+        .is_err()
     );
 }
 
@@ -330,9 +341,9 @@ async fn status_argv_includes_format_json() {
     let exec = MockExec::new();
     exec.add_compose("ps", "{}");
     let _: anyhow::Result<serde_json::Value> =
-        status_on_host(&exec, HOST, PROJECT, CONFIG, None).await;
+        status_on_host(&exec, HOST, PROJECT, &[CONFIG], None).await;
     let argv = exec.last_argv();
-    assert_eq!(argv[4], "ps");
+    assert_eq!(argv[6], "ps");
     assert!(argv.contains(&"--format".to_owned()));
     assert!(argv.contains(&"json".to_owned()));
 }
@@ -368,7 +379,7 @@ async fn deny_confirmer_returns_declined() {
 async fn up_result_has_expected_keys() {
     let exec = MockExec::new();
     exec.add_compose("up", "started");
-    let result: serde_json::Value = up_on_host(&exec, HOST, PROJECT, CONFIG).await.unwrap();
+    let result: serde_json::Value = up_on_host(&exec, HOST, PROJECT, &[CONFIG]).await.unwrap();
     assert_eq!(result["host"], HOST);
     assert_eq!(result["project"], PROJECT);
     assert_eq!(result["action"], "up");
@@ -379,9 +390,40 @@ async fn up_result_has_expected_keys() {
 async fn down_result_captures_remove_volumes_flag() {
     let exec = MockExec::new();
     exec.add_compose("down", "stopped");
-    let result: serde_json::Value = down_on_host(&exec, HOST, PROJECT, CONFIG, true)
+    let result: serde_json::Value = down_on_host(&exec, HOST, PROJECT, &[CONFIG], true)
         .await
         .unwrap();
     assert_eq!(result["remove_volumes"], true);
     assert_eq!(result["action"], "down");
+}
+
+#[tokio::test]
+async fn status_preserves_project_name_and_ordered_overrides() {
+    let exec = MockExec::new();
+    exec.add_compose("ps", "");
+    status_on_host(
+        &exec,
+        HOST,
+        PROJECT,
+        &[CONFIG, "/compose/myapp/override.yml"],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        exec.last_argv(),
+        [
+            "docker",
+            "compose",
+            "--project-name",
+            PROJECT,
+            "-f",
+            CONFIG,
+            "-f",
+            "/compose/myapp/override.yml",
+            "ps",
+            "--format",
+            "json"
+        ]
+    );
 }

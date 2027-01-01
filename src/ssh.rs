@@ -80,9 +80,7 @@ pub const REMOTE_DOCKER_SOCKET: &str = "/var/run/docker.sock";
 pub(crate) fn runtime_subdir(name: &str) -> Result<std::path::PathBuf> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-    let uid = std::fs::metadata("/proc/self")
-        .context("read current process metadata")?
-        .uid();
+    let uid = rustix::process::geteuid().as_raw();
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join(format!("synapse-{uid}")));

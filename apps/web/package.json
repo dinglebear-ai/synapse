@@ -33,6 +33,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
+    "jsdom": "31.3.0",
     "serve": "^14.2.8",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",

@@ -21,6 +21,8 @@ struct MockExec {
     ls_stdout: String,
     /// Explicit compose names returned by the remote batch parser.
     names: std::collections::HashMap<String, String>,
+    fail_names: bool,
+    partial_find: bool,
     calls: AtomicUsize,
     find_calls: AtomicUsize,
     ls_calls: AtomicUsize,
@@ -32,6 +34,8 @@ impl MockExec {
             find_stdout: String::new(),
             ls_stdout: String::new(),
             names: std::collections::HashMap::new(),
+            fail_names: false,
+            partial_find: false,
             calls: AtomicUsize::new(0),
             find_calls: AtomicUsize::new(0),
             ls_calls: AtomicUsize::new(0),
@@ -70,7 +74,10 @@ impl SshExecutor for MockExec {
         let (stdout, exit_code) = match program {
             "find" => {
                 self.find_calls.fetch_add(1, Ordering::SeqCst);
-                (self.find_stdout.clone(), Some(0))
+                (
+                    self.find_stdout.clone(),
+                    Some(if self.partial_find { 1 } else { 0 }),
+                )
             }
             "docker" => {
                 self.ls_calls.fetch_add(1, Ordering::SeqCst);
@@ -81,7 +88,10 @@ impl SshExecutor for MockExec {
                     .iter()
                     .filter_map(|path| self.names.get(*path).map(|name| (*path, name.as_str())))
                     .collect();
-                (serde_json::to_string(&names).unwrap(), Some(0))
+                (
+                    serde_json::to_string(&names).unwrap(),
+                    Some(if self.fail_names { 1 } else { 0 }),
+                )
             }
             other => panic!("unexpected program in mock: {other}"),
         };
@@ -457,4 +467,28 @@ async fn empty_find_and_ls_yield_empty_list() {
     let host = host_with_paths(&["/nonexistent"]);
     let projects = disco.list(&host).await.unwrap();
     assert!(projects.is_empty());
+}
+
+#[tokio::test]
+async fn failed_name_resolution_reports_error_and_does_not_cache() {
+    let mut mock = MockExec::new().with_find("/compose/project/compose.yml");
+    mock.fail_names = true;
+    let mock = Arc::new(mock);
+    let disco = ComposeDiscovery::new(mock.clone());
+    let host = host_with_paths(&["/compose"]);
+    assert!(disco.list(&host).await.is_err());
+    assert!(disco.list(&host).await.is_err());
+    assert_eq!(mock.find_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn partial_find_is_not_cached_as_complete_inventory() {
+    let mut mock = MockExec::new().with_find("/compose/project/compose.yml");
+    mock.partial_find = true;
+    let mock = Arc::new(mock);
+    let disco = ComposeDiscovery::new(mock.clone());
+    let host = host_with_paths(&["/compose"]);
+    assert_eq!(disco.list(&host).await.unwrap().len(), 1);
+    assert_eq!(disco.list(&host).await.unwrap().len(), 1);
+    assert_eq!(mock.find_calls.load(Ordering::SeqCst), 2);
 }

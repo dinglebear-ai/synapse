@@ -35,13 +35,13 @@ impl FluxService {
     }
 
     /// Resolve a compose project on `host_name` by name and return its
-    /// primary config file path. Errors clearly on project-not-found and on
+    /// ordered config file paths. Errors clearly on project-not-found and on
     /// projects discovered without a config file (can't run compose without it).
     pub(super) async fn resolve_compose_project(
         &self,
         host: &crate::synapse::HostConfig,
         project_name: &str,
-    ) -> Result<String> {
+    ) -> Result<Vec<String>> {
         let projects = self.compose.list(host).await?;
         let project = projects
             .iter()
@@ -54,17 +54,13 @@ impl FluxService {
                     host.name
                 )
             })?;
-        project
-            .primary_config_file()
-            .map(str::to_owned)
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "compose project {:?} on host {} has no config file path; \
-                     it may be running but was not discovered via the filesystem scan",
-                    project_name,
-                    host.name
-                )
-            })
+        anyhow::ensure!(
+            !project.config_files.is_empty(),
+            "compose project {:?} on host {} has no config file path",
+            project_name,
+            host.name
+        );
+        Ok(project.config_files.clone())
     }
 
     /// Show `docker compose ps` status for a project. Read-only.

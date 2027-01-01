@@ -10,6 +10,7 @@ export const WEB_APP_CONFIG = {
   apiBaseUrl: process.env.NEXT_PUBLIC_SYNAPSE_API_BASE_URL ?? "",
   restEndpoint: "/v1/synapse",
   healthEndpoint: "/health",
+  readyEndpoint: "/ready",
   statusEndpoint: "/status",
   activityEndpoint: "/activity",
   capabilitiesEndpoint: "/capabilities",

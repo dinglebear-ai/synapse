@@ -61,7 +61,35 @@ pub(super) fn dotenv_precedence_dirs() -> Vec<std::path::PathBuf> {
     dirs
 }
 
-pub(super) fn apply_dotenv_file(config: &mut Config, path: &std::path::Path) -> anyhow::Result<()> {
+#[derive(Default)]
+pub(super) struct ConfirmationOverride {
+    canonical: Option<bool>,
+    alias: Option<bool>,
+}
+impl ConfirmationOverride {
+    pub(super) fn record(&mut self, key: &str, value: &str) -> anyhow::Result<bool> {
+        let dest = match key {
+            "SYNAPSE_MCP_ALLOW_DESTRUCTIVE" => &mut self.canonical,
+            "SYNAPSE_MCP_YOLO" => &mut self.alias,
+            _ => return Ok(false),
+        };
+        *dest = Some(parse_bool_value(key, value)?);
+        Ok(true)
+    }
+    pub(super) fn resolve(&self, default: bool) -> anyhow::Result<bool> {
+        if let (Some(a), Some(b)) = (self.canonical, self.alias)
+            && a != b
+        {
+            anyhow::bail!("SYNAPSE_MCP_ALLOW_DESTRUCTIVE conflicts with SYNAPSE_MCP_YOLO");
+        }
+        Ok(self.canonical.or(self.alias).unwrap_or(default))
+    }
+}
+pub(super) fn apply_dotenv_file(
+    config: &mut Config,
+    path: &std::path::Path,
+    confirmation: &mut ConfirmationOverride,
+) -> anyhow::Result<()> {
     let contents = match std::fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -69,6 +97,9 @@ pub(super) fn apply_dotenv_file(config: &mut Config, path: &std::path::Path) -> 
     };
 
     for (key, value) in parse_dotenv(&contents, path)? {
+        if !value.is_empty() && confirmation.record(&key, &value)? {
+            continue;
+        }
         apply_config_env_value(config, &key, &value)?;
     }
     Ok(())
@@ -161,6 +192,9 @@ pub(super) fn apply_config_env_value(
         "SYNAPSE_MCP_AUTH_ADMIN_EMAIL" => config.mcp.auth.admin_email = value.to_string(),
         "SYNAPSE_MCP_GOOGLE_CLIENT_ID" => {
             config.mcp.auth.google_client_id = Some(value.to_string());
+        }
+        "SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY" => {
+            config.mcp.auth.token_encryption_key = Some(value.to_string())
         }
         "SYNAPSE_MCP_GOOGLE_CLIENT_SECRET" => {
             config.mcp.auth.google_client_secret = Some(value.to_string());

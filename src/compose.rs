@@ -74,7 +74,7 @@ for path in sys.argv[1:]:
     name = None
     try:
         with open(path, 'r', encoding='utf-8', errors='replace') as handle:
-            content = handle.read(65536)
+            content = handle.read(65537)
         for line in content.splitlines():
             if line[:1].isspace() or not line.startswith('name:'):
                 continue
@@ -87,8 +87,10 @@ for path in sys.argv[1:]:
                 value = value.split('#', 1)[0].strip()
             name = value or None
             break
+        if name is None and len(content) > 65536:
+            raise ValueError("compose name not resolved within bounded input")
     except OSError:
-        pass
+        raise
     if name is not None:
         results[path] = name
 print(json.dumps(results, separators=(',', ':')))
@@ -279,8 +281,8 @@ impl ComposeDiscovery {
             Ok(cached)
         } else {
             match self.discover(host).await {
-                Ok(merged) => {
-                    if self.refresh_generation(&host.name) == generation {
+                Ok((merged, complete)) => {
+                    if complete && self.refresh_generation(&host.name) == generation {
                         self.cache.set(cache_key.clone(), merged.clone());
                     }
                     Ok(merged)
@@ -326,21 +328,24 @@ impl ComposeDiscovery {
     }
 
     /// Run discovery (no cache): merge `docker compose ls` and filesystem scan.
-    async fn discover(&self, host: &HostConfig) -> Result<Vec<ComposeProject>> {
+    async fn discover(&self, host: &HostConfig) -> Result<(Vec<ComposeProject>, bool)> {
         // Source 1: docker compose ls (running/known projects). Failure here is
         // non-fatal — fall back to filesystem-only results.
-        let active = match self.list_active(host).await {
-            Ok(projects) => projects,
+        let (active, active_complete) = match self.list_active(host).await {
+            Ok(projects) => (projects, true),
             Err(e) => {
                 tracing::warn!(host = %host.name, "docker compose ls failed: {e}");
-                Vec::new()
+                (Vec::new(), false)
             }
         };
 
         // Source 2: filesystem scan (finds stopped projects).
-        let scanned = self.scan_filesystem(host).await?;
+        let (scanned, scan_complete) = self.scan_filesystem(host).await?;
 
-        Ok(merge_projects(active, scanned))
+        Ok((
+            merge_projects(active, scanned),
+            active_complete && scan_complete,
+        ))
     }
 
     /// Run `docker compose ls --format json` on the host and parse the result.
@@ -349,35 +354,40 @@ impl ComposeDiscovery {
             .ssh
             .exec(host, "docker", &["compose", "ls", "--format", "json"])
             .await?;
-        parse_compose_ls(&output.stdout)
+        output
+            .require_success("docker compose ls")
+            .and_then(|output| parse_compose_ls(&output.stdout))
     }
 
     /// Scan the host's search paths for compose files and resolve their names.
-    async fn scan_filesystem(&self, host: &HostConfig) -> Result<Vec<ComposeProject>> {
+    async fn scan_filesystem(&self, host: &HostConfig) -> Result<(Vec<ComposeProject>, bool)> {
         let search_paths = effective_search_paths(host);
         if search_paths.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), true));
         }
 
-        let files = self.find_compose_files(host, &search_paths).await?;
+        let (files, complete) = self.find_compose_files(host, &search_paths).await?;
 
-        let names = self.read_compose_names(host, &files).await;
-        Ok(files
-            .into_iter()
-            .filter_map(|file| {
-                let name = names
-                    .get(&file)
-                    .and_then(|name| name.clone())
-                    .unwrap_or_else(|| project_name_from_path(&file));
-                (!name.is_empty()).then(|| ComposeProject {
-                    name,
-                    config_files: vec![file],
-                    status: String::new(),
-                    service_count: 0,
-                    discovered_from: DiscoveredFrom::Scan,
+        let names = self.read_compose_names(host, &files).await?;
+        Ok((
+            files
+                .into_iter()
+                .filter_map(|file| {
+                    let name = names
+                        .get(&file)
+                        .and_then(|name| name.clone())
+                        .unwrap_or_else(|| project_name_from_path(&file));
+                    (!name.is_empty()).then(|| ComposeProject {
+                        name,
+                        config_files: vec![file],
+                        status: String::new(),
+                        service_count: 0,
+                        discovered_from: DiscoveredFrom::Scan,
+                    })
                 })
-            })
-            .collect())
+                .collect(),
+            complete,
+        ))
     }
 
     /// Build and run the `find` command, returning compose file paths.
@@ -389,7 +399,7 @@ impl ComposeDiscovery {
         &self,
         host: &HostConfig,
         search_paths: &[String],
-    ) -> Result<Vec<String>> {
+    ) -> Result<(Vec<String>, bool)> {
         let mut args: Vec<&str> = Vec::new();
         for p in search_paths {
             args.push(p.as_str());
@@ -411,7 +421,11 @@ impl ComposeDiscovery {
         args.push("-print");
 
         let output = self.ssh.exec(host, "find", &args).await?;
-        Ok(parse_find_output(&output.stdout))
+        let complete = output.success();
+        if !complete {
+            tracing::warn!(host = %host.name, "compose filesystem scan incomplete; not caching partial inventory");
+        }
+        Ok((parse_find_output(&output.stdout), complete))
     }
 
     /// Resolve all explicit top-level compose names in one remote process.
@@ -419,21 +433,21 @@ impl ComposeDiscovery {
         &self,
         host: &HostConfig,
         files: &[String],
-    ) -> std::collections::HashMap<String, Option<String>> {
+    ) -> Result<std::collections::HashMap<String, Option<String>>> {
         if files.is_empty() {
-            return std::collections::HashMap::new();
+            return Ok(std::collections::HashMap::new());
         }
         let mut args = Vec::with_capacity(files.len() + 2);
         args.push("-c");
         args.push(COMPOSE_NAME_BATCH_SCRIPT);
         args.extend(files.iter().map(String::as_str));
-        let Ok(output) = self.ssh.exec(host, "python3", &args).await else {
-            return std::collections::HashMap::new();
-        };
-        if !output.success() {
-            return std::collections::HashMap::new();
-        }
-        serde_json::from_str(&output.stdout).unwrap_or_default()
+        let output = self
+            .ssh
+            .exec(host, "python3", &args)
+            .await?
+            .require_success("resolve compose names")?;
+        serde_json::from_str(&output.stdout)
+            .map_err(|_| anyhow::anyhow!("invalid compose name discovery reply"))
     }
 
     #[cfg(test)]

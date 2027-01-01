@@ -21,9 +21,7 @@
 //!
 //! # Command strategy
 //!
-//! All ops invoke `docker compose -f <config_file> <subcommand>` via the
-//! `HostExec` seam. Compose resolves the project from `config_file` so `--project-name`
-//! is unnecessary; the `-f` flag is authoritative.
+//! All ops invoke Compose with the discovered project name and ordered config files.
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -37,8 +35,30 @@ mod tests;
 // ─────────────────────────────── helpers ──────────────────────────────────────
 
 /// Build the base `docker compose -f <file>` argv prefix.
-fn compose_base(config_file: &str) -> Vec<&str> {
-    vec!["compose", "-f", config_file]
+fn compose_base<'a>(
+    project_name: &'a str,
+    config_files: &'a [impl AsRef<str>],
+) -> Result<Vec<&'a str>> {
+    anyhow::ensure!(
+        !config_files.is_empty(),
+        "compose project has no config files"
+    );
+    anyhow::ensure!(
+        !project_name.is_empty()
+            && project_name
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            && project_name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_'),
+        "invalid compose project name"
+    );
+    let mut args = vec!["compose", "--project-name", project_name];
+    for file in config_files {
+        args.extend(["-f", file.as_ref()]);
+    }
+    Ok(args)
 }
 
 /// Validate a user-selected Compose service before placing it in argv.
@@ -78,10 +98,10 @@ pub async fn status_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
     service_filter: Option<&str>,
 ) -> Result<Value> {
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.extend_from_slice(&["ps", "--format", "json"]);
     if let Some(svc) = service_filter {
         validate_service_name(svc)?;
@@ -104,9 +124,9 @@ pub async fn up_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
 ) -> Result<Value> {
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.extend_from_slice(&["up", "-d"]);
     let out = exec.run("docker", &args).await?;
     Ok(json!({
@@ -153,10 +173,10 @@ pub async fn down_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
     remove_volumes: bool,
 ) -> Result<Value> {
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.push("down");
     if remove_volumes {
         args.push("--volumes");
@@ -182,9 +202,9 @@ pub async fn restart_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
 ) -> Result<Value> {
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.push("restart");
     let out = exec.run("docker", &args).await?;
     Ok(json!({
@@ -206,9 +226,9 @@ pub async fn recreate_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
 ) -> Result<Value> {
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.extend_from_slice(&["up", "-d", "--force-recreate"]);
     let out = exec.run("docker", &args).await?;
     Ok(json!({
@@ -242,11 +262,11 @@ pub async fn logs_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
     opts: &ComposeLogOptions,
 ) -> Result<Value> {
     let tail_str;
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.push("logs");
     args.push("--no-color");
     if let Some(n) = opts.lines {
@@ -279,10 +299,10 @@ pub async fn build_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
     service: Option<&str>,
 ) -> Result<Value> {
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.push("build");
     if let Some(svc) = service {
         validate_service_name(svc)?;
@@ -308,10 +328,10 @@ pub async fn pull_on_host(
     exec: &dyn HostExec,
     host_name: &str,
     project_name: &str,
-    config_file: &str,
+    config_files: &[impl AsRef<str>],
     service: Option<&str>,
 ) -> Result<Value> {
-    let mut args = compose_base(config_file);
+    let mut args = compose_base(project_name, config_files)?;
     args.push("pull");
     if let Some(svc) = service {
         validate_service_name(svc)?;

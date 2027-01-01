@@ -1,15 +1,18 @@
 //! Descriptor-bound Scout filesystem access.
 
 use std::fs::File;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
+#[cfg(target_os = "linux")]
+use std::os::fd::OwnedFd;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+#[cfg(target_os = "linux")]
 use rustix::fs::{Mode, OFlags, ResolveFlags, open, openat2};
 
 use crate::synapse::{HostConfig, scout_allowed_read_roots, validate_scout_read_path};
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 #[path = "secure_path_tests.rs"]
 mod tests;
 
@@ -31,6 +34,7 @@ impl BoundPath {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn bind_read_path(host: &HostConfig, path: &str) -> Result<BoundPath> {
     validate_scout_read_path(host, path)?;
     let root = matching_root(host, path)
@@ -72,6 +76,7 @@ pub(crate) fn bind_read_path(host: &HostConfig, path: &str) -> Result<BoundPath>
     Ok(BoundPath { file: fd.into() })
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn bind_write_path(host: &HostConfig, path: &str) -> Result<BoundPath> {
     validate_scout_read_path(host, path)?;
     let root = matching_root(host, path)
@@ -138,4 +143,14 @@ fn matching_root(host: &HostConfig, path: &str) -> Option<String> {
                     .is_some_and(|rest| rest.starts_with('/'))
         })
         .max_by_key(String::len)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn bind_read_path(_host: &HostConfig, _path: &str) -> Result<BoundPath> {
+    bail!("local descriptor-confined file access is not supported on this platform")
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn bind_write_path(_host: &HostConfig, _path: &str) -> Result<BoundPath> {
+    bail!("local descriptor-confined file access is not supported on this platform")
 }

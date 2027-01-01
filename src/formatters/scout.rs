@@ -174,13 +174,22 @@ pub fn render_scout_exec_markdown(data: &Value) -> String {
     let host = str_field(data, "host");
     let path = str_field(data, "path");
     let command = str_field(data, "command");
-    let exit_code = data.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(0);
+    let exit_code = data.get("exit_code").and_then(|v| v.as_i64());
     let stdout = data.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
     let timestamp = format_timestamp();
-    let status_symbol = if exit_code == 0 { '✓' } else { '✗' };
+    let status_symbol = if exit_code == Some(0) { '✓' } else { '✗' };
+    let exit_code = exit_code
+        .map(|code| code.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let stderr = data.get("stderr").and_then(Value::as_str).unwrap_or("");
+    let stderr_section = if stderr.is_empty() {
+        String::new()
+    } else {
+        format!("\n\n**Error output:**\n```\n{stderr}\n```")
+    };
 
     format!(
-        "{status_symbol} Command Execution: {host}:{path}\nExit: {exit_code}\n{timestamp}\n\n**Command:** `{command}`\n**Exit:** {exit_code}\n\n**Output:**\n```\n{stdout}\n```"
+        "{status_symbol} Command Execution: {host}:{path}\nExit: {exit_code}\n{timestamp}\n\n**Command:** `{command}`\n**Exit:** {exit_code}\n\n**Output:**\n```\n{stdout}\n```{stderr_section}"
     )
 }
 

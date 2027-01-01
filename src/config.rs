@@ -143,6 +143,7 @@ pub struct AuthConfig {
     pub google_client_id: Option<String>,
     /// SECURITY: never print this field — see manual `Debug` impl below.
     pub google_client_secret: Option<String>,
+    pub token_encryption_key: Option<String>,
     pub admin_email: String,
     pub sqlite_path: String,
     pub key_path: String,
@@ -165,6 +166,10 @@ impl std::fmt::Debug for AuthConfig {
             .field(
                 "google_client_secret",
                 &self.google_client_secret.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "token_encryption_key",
+                &self.token_encryption_key.as_ref().map(|_| "[REDACTED]"),
             )
             .field("admin_email", &self.admin_email)
             .field("sqlite_path", &self.sqlite_path)
@@ -257,6 +262,7 @@ impl Default for AuthConfig {
             public_url: None,
             google_client_id: None,
             google_client_secret: None,
+            token_encryption_key: None,
             admin_email: String::new(),
             sqlite_path: default_auth_sqlite_path(),
             key_path: default_auth_key_path(),
@@ -333,8 +339,9 @@ impl Config {
             }
         }
 
+        let mut confirmation = env::ConfirmationOverride::default();
         for dir in dotenv_precedence_dirs() {
-            apply_dotenv_file(&mut config, &dir.join(".env"))?;
+            apply_dotenv_file(&mut config, &dir.join(".env"), &mut confirmation)?;
         }
 
         // Env overrides — SYNAPSE_MCP_* for server config, SYNAPSE_API_* for upstream
@@ -343,10 +350,12 @@ impl Config {
         env_str("SYNAPSE_MCP_SERVER_NAME", &mut config.mcp.server_name);
         env_bool("SYNAPSE_MCP_NO_AUTH", &mut config.mcp.no_auth)?;
         env_bool("SYNAPSE_NOAUTH", &mut config.mcp.trusted_gateway)?;
-        env_bool(
-            "SYNAPSE_MCP_ALLOW_DESTRUCTIVE",
-            &mut config.mcp.allow_destructive,
-        )?;
+        for key in ["SYNAPSE_MCP_ALLOW_DESTRUCTIVE", "SYNAPSE_MCP_YOLO"] {
+            if let Ok(value) = std::env::var(key) {
+                confirmation.record(key, &value)?;
+            }
+        }
+        config.mcp.allow_destructive = confirmation.resolve(config.mcp.allow_destructive)?;
         env_opt_str("SYNAPSE_MCP_TOKEN", &mut config.mcp.api_token);
         env_list("SYNAPSE_MCP_ALLOWED_HOSTS", &mut config.mcp.allowed_hosts);
         env_list(
@@ -365,6 +374,10 @@ impl Config {
         env_opt_str(
             "SYNAPSE_MCP_GOOGLE_CLIENT_ID",
             &mut config.mcp.auth.google_client_id,
+        );
+        env_opt_str(
+            "SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY",
+            &mut config.mcp.auth.token_encryption_key,
         );
         env_opt_str(
             "SYNAPSE_MCP_GOOGLE_CLIENT_SECRET",

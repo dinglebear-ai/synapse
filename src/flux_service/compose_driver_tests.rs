@@ -91,6 +91,11 @@ impl SshExecutor for ProjectExec {
                 self.project, self.config_file
             ),
             "find" => format!("{}\n", self.config_file),
+            "python3" => serde_json::to_string(&std::collections::HashMap::from([(
+                self.config_file.as_str(),
+                self.project.as_str(),
+            )]))
+            .unwrap(),
             "cat" if args.last().is_some() => format!("name: {}\n", self.project),
             _ => String::new(),
         };

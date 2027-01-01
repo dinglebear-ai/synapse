@@ -146,6 +146,7 @@ fn bound_exec_args(host: &HostConfig, command: &str, args: &[&str]) -> Result<(S
     Ok((serde_json::to_string(args)?, serde_json::to_string(&specs)?))
 }
 
+#[cfg(target_os = "linux")]
 async fn exec_local(
     host: &HostConfig,
     command: &str,
@@ -174,6 +175,16 @@ async fn exec_local(
         "stdout": output.stdout,
         "stderr": output.stderr,
     }))
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn exec_local(
+    _host: &HostConfig,
+    _command: &str,
+    _args: &[&str],
+    _path: Option<&str>,
+) -> Result<Value> {
+    bail!("local descriptor-confined command execution is not supported on this platform")
 }
 
 async fn exec_remote(

@@ -1,0 +1,66 @@
+# Versioned compatibility inventory
+
+Snapshot of the documented action table in Synapse revision 00cbce186865dd359c29e3ce7e1badbf288fc80d, not a copy of the unavailable predecessor repository. Update only when intentionally changing the compatibility contract.
+
+| Tool | Action | Subaction |
+|---|---|---|
+| flux | docker | info |
+| flux | docker | df |
+| flux | docker | images |
+| flux | docker | networks |
+| flux | docker | volumes |
+| flux | docker | pull |
+| flux | docker | build |
+| flux | docker | rmi |
+| flux | docker | prune |
+| flux | container | list |
+| flux | container | inspect |
+| flux | container | logs |
+| flux | container | stats |
+| flux | container | top |
+| flux | container | search |
+| flux | container | start |
+| flux | container | stop |
+| flux | container | restart |
+| flux | container | pause |
+| flux | container | resume |
+| flux | container | pull |
+| flux | container | recreate |
+| flux | container | exec |
+| flux | host | status |
+| flux | host | info |
+| flux | host | uptime |
+| flux | host | resources |
+| flux | host | services |
+| flux | host | network |
+| flux | host | mounts |
+| flux | host | ports |
+| flux | host | doctor |
+| flux | compose | list |
+| flux | compose | status |
+| flux | compose | up |
+| flux | compose | down |
+| flux | compose | restart |
+| flux | compose | recreate |
+| flux | compose | logs |
+| flux | compose | build |
+| flux | compose | pull |
+| flux | compose | refresh |
+| flux | help | -- |
+| scout | nodes | -- |
+| scout | peek | -- |
+| scout | find | -- |
+| scout | ps | -- |
+| scout | df | -- |
+| scout | delta | -- |
+| scout | exec | -- |
+| scout | emit | -- |
+| scout | beam | -- |
+| scout | zfs | pools |
+| scout | zfs | datasets |
+| scout | zfs | snapshots |
+| scout | logs | syslog |
+| scout | logs | journal |
+| scout | logs | dmesg |
+| scout | logs | auth |
+| scout | help | -- |

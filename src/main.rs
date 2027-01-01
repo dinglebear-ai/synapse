@@ -315,6 +315,11 @@ fn auth_config_sources(config: &Config) -> Vec<(String, String)> {
         "SYNAPSE_MCP_GOOGLE_CLIENT_SECRET",
         &auth.google_client_secret,
     );
+    push_optional(
+        &mut vars,
+        "SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY",
+        &auth.token_encryption_key,
+    );
     if !auth.admin_email.is_empty() {
         vars.push((
             "SYNAPSE_MCP_AUTH_ADMIN_EMAIL".into(),
