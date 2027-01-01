@@ -22,7 +22,19 @@ print(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":
 PY
 }
 
-call scout '{"action":"nodes"}'
+curl -fsS -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  --data-binary '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "${base_url}/mcp" >"${response}"
+python3 - "${response}" <<'PY'
+import json,sys
+tools=json.load(open(sys.argv[1]))["result"]["tools"]
+names={t["name"] for t in tools}
+assert len(names)==len(tools)==60
+assert {"flux_container_list","scout_nodes","scout_peek"} <= names
+assert not {"flux","scout"} & names
+assert all(not {"action","subaction"} & t["inputSchema"]["properties"].keys() for t in tools)
+PY
+
+call scout_nodes '{}'
 python3 - "${response}" <<'PY'
 import json,sys
 payload=json.load(open(sys.argv[1]))
@@ -30,7 +42,7 @@ assert "error" not in payload, payload
 assert payload["result"]["content"], payload
 PY
 
-call scout '{"action":"peek","host":"ci-ssh","path":"/tmp/synapse-ci-fixture","lines":5}'
+call scout_peek '{"host":"ci-ssh","path":"/tmp/synapse-ci-fixture"}'
 python3 - "${response}" <<'PY'
 import json,sys
 payload=json.load(open(sys.argv[1]))

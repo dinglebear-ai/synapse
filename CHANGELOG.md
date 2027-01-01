@@ -14,9 +14,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Expose 60 typed MCP tools across Flux and Scout. Refresh tool discovery after upgrading. The previous routers remain callable for compatibility.
-
-### Added
-
 - Native Apple Silicon release artifacts and Claude/Codex local MCP plugin packs.
 - Separate dashboard liveness, readiness, status freshness and request lifecycle indicators.
 - Required versioned action compatibility fixture and pre-release native macOS checks.
@@ -93,10 +90,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * update trivy action pin ([066a2b3](https://github.com/jmagar/synapse/commit/066a2b355c2f8022880d4541108536cc4f13f514))
 
 ## [Unreleased]
- 
-### Added
-
-- Expose 60 typed MCP tools across Flux and Scout. Refresh tool discovery after upgrading. The previous routers remain callable for compatibility.
 
 <!-- TEMPLATE: Add changes here as you work. They move to a version section on release. -->
 
