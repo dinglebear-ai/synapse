@@ -88,7 +88,19 @@ scripts/check-runtime-current.sh --mode systemd --expected-binary target/release
 just runtime-current
 ```
 
-If hashes differ, install the new binary and restart the unit.
+If hashes differ and you want to repair an active unit, use the rollback-aware
+repair script from a checkout:
+
+```bash
+SYNAPSE_REPAIR_READY_URL=http://127.0.0.1:40080/ready bash scripts/repair.sh
+```
+
+Set the URL to the actual readiness endpoint for your unit, using its configured
+port rather than assuming the default in the example. The repair script requires
+this explicit endpoint because systemd can load a different environment file
+than the invoking shell. It refuses to build or replace anything if the existing
+service is not ready, checks again before replacement, and uses the same
+endpoint to verify both the candidate and any restored binary.
 
 ## Logging
 

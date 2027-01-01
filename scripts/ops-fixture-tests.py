@@ -97,11 +97,17 @@ cp "$FIXTURE/${url##*/}" "$out"
         self.assertIn("1.2.3", self.dest.read_text())
         self.assertIn("1.0.0", (self.dest.parent / "synapse.previous").read_text())
 
-    def systemd_mocks(self, build_fails=False, readiness_fails=False):
+    def systemd_mocks(self, build_fails=False, readiness_fails=False,
+                      endpoint="http://127.0.0.1:48123/ready", initial_ready=True):
         (self.root / "docker-compose.yml").touch()
         self.env["BUILD_FAILS"] = str(int(build_fails))
         self.env["READY_FAILS"] = str(int(readiness_fails))
         self.env["DEST"] = str(self.dest)
+        self.env["FIXTURE_READY_URL"] = endpoint
+        self.env["SYNAPSE_REPAIR_READY_URL"] = endpoint
+        self.env["INITIAL_READY"] = str(int(initial_ready))
+        # Unit uses a custom port from its own environment file, not the shell.
+        self.env["SYNAPSE_MCP_PORT"] = "40080"
         executable(self.bin / "systemctl", '''
 echo "systemctl $*" >> "$CALLS"
 case "$2" in
@@ -121,6 +127,7 @@ chmod +x target/release/synapse
 ''')
         executable(self.bin / "curl", '''
 echo "probe $*" >> "$CALLS"
+[[ "${!#}" == "$FIXTURE_READY_URL" && "$INITIAL_READY" == 1 ]] || exit 1
 if [[ "$READY_FAILS" == 1 ]] && grep -q 1.2.3 "$DEST"; then exit 1; fi
 ''')
         executable(self.bin / "sleep", "exit 0")
@@ -148,6 +155,37 @@ if [[ "$READY_FAILS" == 1 ]] && grep -q 1.2.3 "$DEST"; then exit 1; fi
         calls = self.log.read_text()
         self.assertLess(calls.index("cargo build"), calls.index("systemctl --user restart"))
         self.assertIn("1.2.3", self.dest.read_text())
+
+    def test_systemd_repair_uses_explicit_custom_port_for_all_probes(self):
+        self.systemd_mocks(endpoint="http://127.0.0.1:48123/ready", readiness_fails=True)
+        result = self.run_script("scripts/repair.sh")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        calls = self.log.read_text().splitlines()
+        probes = [line for line in calls if line.startswith("probe ")]
+        self.assertTrue(probes)
+        self.assertTrue(all(line.endswith("http://127.0.0.1:48123/ready") for line in probes))
+        self.assertLess(calls.index(probes[0]), next(i for i, line in enumerate(calls) if "cargo build" in line))
+        self.assertEqual(sum("systemctl --user restart" in line for line in calls), 2)
+        self.assertIn("1.0.0", self.dest.read_text())
+
+    def test_systemd_repair_refuses_when_readiness_endpoint_missing(self):
+        self.systemd_mocks()
+        self.env.pop("SYNAPSE_REPAIR_READY_URL")
+        result = self.run_script("scripts/repair.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set SYNAPSE_REPAIR_READY_URL", result.stderr)
+        self.assertNotIn("cargo build", self.log.read_text())
+        self.assertNotIn("restart", self.log.read_text())
+        self.assertIn("1.0.0", self.dest.read_text())
+
+    def test_systemd_repair_refuses_unhealthy_preflight(self):
+        self.systemd_mocks(initial_ready=False)
+        result = self.run_script("scripts/repair.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no repair attempted", result.stderr)
+        self.assertNotIn("cargo build", self.log.read_text())
+        self.assertNotIn("restart", self.log.read_text())
+        self.assertIn("1.0.0", self.dest.read_text())
 
     def docker_mocks(self, activation_fails=False, build_fails=False):
         (self.root / "docker-compose.yml").touch()

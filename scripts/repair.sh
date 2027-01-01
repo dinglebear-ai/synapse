@@ -47,6 +47,24 @@ if [[ "$systemd_active" == true ]]; then
     fail "Unit does not directly launch $DEST; repair its configured executable explicitly."
   [[ -f "$DEST" && ! -L "$DEST" ]] || fail "No regular previous binary at $DEST; refusing an unrollbackable replacement."
   command -v curl >/dev/null || fail "curl is required to verify readiness"
+  # A unit can load EnvironmentFile entries or command-line settings that
+  # differ from the shell running this repair. Never guess the active port.
+  ready_url="${SYNAPSE_REPAIR_READY_URL:-}"
+  [[ "$ready_url" == http://* || "$ready_url" == https://* ]] ||
+    fail "Set SYNAPSE_REPAIR_READY_URL to the active unit's exact /ready URL before repairing."
+  probe_systemd_ready() {
+    curl --fail --silent --show-error --connect-timeout 1 --max-time 2 -- "$ready_url" >/dev/null 2>&1
+  }
+  wait_systemd_ready() {
+    for _attempt in {1..15}; do
+      if probe_systemd_ready; then return 0; fi
+      sleep 2
+    done
+    echo "Readiness did not pass at the explicit unit endpoint" >&2
+    return 1
+  }
+  probe_systemd_ready ||
+    fail "The explicit readiness endpoint is not healthy for the running unit; no repair attempted."
 
   echo "==> Building candidate without stopping $UNIT"
   cargo build --release --locked
@@ -54,6 +72,8 @@ if [[ "$systemd_active" == true ]]; then
   stage="$(mktemp "$BIN_DIR/.$BINARY.new.XXXXXX")"
   install -m 755 "target/release/$BINARY" "$stage"
   "$stage" --version
+  probe_systemd_ready ||
+    fail "The running unit is no longer ready; refusing to replace its binary."
   previous="$(mktemp "$BIN_DIR/.$BINARY.rollback.XXXXXX")"
   cp -p -- "$DEST" "$previous"
 
@@ -66,14 +86,14 @@ if [[ "$systemd_active" == true ]]; then
       echo "Rollback write failed; backup remains at $previous" >&2
       return 1
     fi
-    systemctl --user restart "$UNIT" && wait_ready "${SYNAPSE_MCP_PORT:-40080}"
+    systemctl --user restart "$UNIT" && wait_systemd_ready
   }
 
   echo "==> Replacing and restarting $UNIT"
   # The running process keeps its old inode until restart. If stop/start or
   # readiness fails, explicitly reinstall the saved artifact and restart it.
   if ! mv -f -- "$stage" "$DEST" || ! systemctl --user restart "$UNIT" ||
-     ! wait_ready "${SYNAPSE_MCP_PORT:-40080}"; then
+     ! wait_systemd_ready; then
     rollback || fail "Repair and rollback failed; previous binary retained at $previous"
     fail "Repair failed; previous binary restored and readiness verified."
   fi
