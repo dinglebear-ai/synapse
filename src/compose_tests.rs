@@ -395,7 +395,10 @@ impl SshExecutor for BlockingDiscoveryExec {
             }
             "docker" => String::new(),
             "find" => "/compose/alpha/compose.yml\n".into(),
-            "python3" => serde_json::json!(["alpha"]).to_string(),
+            "python3" => {
+                assert_eq!(args.len(), 3, "single project fixture");
+                serde_json::json!(["alpha"]).to_string()
+            }
             other => panic!("unexpected program in mock: {other}"),
         };
         Ok(CommandOutput {
