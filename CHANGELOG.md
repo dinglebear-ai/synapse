@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add a logo, a README banner and an icon for every kind of tool. MCP apps now show them for the server and its tools.
 - Expose 60 typed MCP tools across Flux and Scout. Refresh tool discovery after upgrading. The previous routers remain callable for compatibility.
 - Native Apple Silicon release artifacts and Claude/Codex local MCP plugin packs.
 - Separate dashboard liveness, readiness, status freshness and request lifecycle indicators.
