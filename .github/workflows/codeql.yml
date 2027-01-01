@@ -10,7 +10,7 @@ on:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ci-pool-ops
+    runs-on: ${{ matrix.language == 'rust' && 'ci-pool-rust' || 'ci-pool-ops' }}
     timeout-minutes: 20
     permissions:
       security-events: write
@@ -41,6 +41,12 @@ jobs:
             target
           key: ${{ github.repository }}-codeql-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ github.repository }}-codeql-
+
+      - name: Install Node.js for the embedded web app
+        if: matrix.language == 'rust'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
 
       - name: Install pnpm
         if: matrix.language == 'rust'
