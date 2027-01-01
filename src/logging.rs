@@ -253,33 +253,55 @@ impl Write for RotatingLogWriter {
             .0
             .lock()
             .map_err(|_| std::io::Error::other("log lock poisoned"))?;
+        ensure_log_open(&mut state)?;
         if state.size.saturating_add(buf.len() as u64) > LOG_FILE_MAX_BYTES {
-            rotate_log(&mut state)?;
+            if let Err(error) = rotate_log(&mut state) {
+                eprintln!("WARN  log rotation failed: {error}");
+                // Best effort recovery; never panic on an absent writer.
+                let _ = ensure_log_open(&mut state);
+                return Err(error);
+            }
         }
         let written = state
             .file
             .as_mut()
-            .expect("rotating log file is open")
+            .ok_or_else(|| std::io::Error::other("log file unavailable"))?
             .write(buf)?;
         state.size = state.size.saturating_add(written as u64);
         Ok(written)
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.0
+        let mut state = self
+            .0
             .lock()
-            .map_err(|_| std::io::Error::other("log lock poisoned"))?
+            .map_err(|_| std::io::Error::other("log lock poisoned"))?;
+        ensure_log_open(&mut state)?;
+        state
             .file
             .as_mut()
-            .expect("rotating log file is open")
+            .ok_or_else(|| std::io::Error::other("log file unavailable"))?
             .flush()
     }
 }
 
+fn ensure_log_open(state: &mut RotatingLogState) -> std::io::Result<()> {
+    if state.file.is_none() {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&state.path)?;
+        state.size = file.metadata()?.len();
+        state.file = Some(file);
+    }
+    Ok(())
+}
+
 fn rotate_log(state: &mut RotatingLogState) -> std::io::Result<()> {
-    if let Some(file) = state.file.take() {
+    if let Some(file) = state.file.as_ref() {
         file.sync_all()?;
     }
+    drop(state.file.take());
     let oldest = state
         .path
         .with_extension(format!("log.{LOG_FILE_RETENTION}"));

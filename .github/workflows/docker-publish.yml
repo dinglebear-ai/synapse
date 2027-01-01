@@ -2,7 +2,7 @@
 # .github/workflows/docker-publish.yml — Build and publish Docker image
 #
 # Triggers:
-#   - published GitHub release → builds and pushes the immutable release image
+#   - verified release tag → builds and pushes the immutable release image
 #
 # Registry: ghcr.io/dinglebear-ai/synapse
 # =============================================================================
@@ -10,11 +10,11 @@
 name: Docker Publish
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
 
 concurrency:
-  group: docker-publish-${{ github.event.release.tag_name }}
+  group: docker-publish-${{ github.ref_name }}
   cancel-in-progress: false
 
 env:
@@ -43,7 +43,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Determine immutable Docker tags from the published release tag.
+      # Determine immutable Docker tags from the release tag.
       - name: Docker metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6

@@ -88,10 +88,11 @@ resolve_version() {
 
 # ── Download and install ──────────────────────────────────────────────────────
 
-download_and_install() {
+download_and_install() (
   local tmp_dir
   tmp_dir="$(mktemp -d)"
-  trap 'rm -rf -- "${tmp_dir}"' RETURN
+  staged=""
+  trap 'rm -rf -- "${tmp_dir}"; if [[ -n "${staged}" ]]; then rm -f -- "${staged}"; fi' EXIT
 
   # TEMPLATE: Replace with your release asset URL pattern. Common examples:
   #   https://github.com/org/repo/releases/download/vX.Y.Z/binary-linux-x86_64.tar.gz
@@ -105,7 +106,7 @@ download_and_install() {
 
   if ! curl --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 15 --max-time 120 -fsSL --progress-bar "${url}" -o "${tmp_dir}/${archive}"; then
     error "Download failed: ${url}"
-    error "Check that ${REPO}/releases has an asset for ${PLATFORM}"
+    error "Check that ${REPO}/releases has a complete release for ${PLATFORM}; select a previous qualified tag with SYNAPSE_VERSION if needed."
     exit 1
   fi
 
@@ -146,6 +147,11 @@ download_and_install() {
   previous="${destination}.previous"
   staged="$(mktemp "${INSTALL_DIR}/.${BINARY_NAME}.new.XXXXXX")"
   install -m 755 "${binary}" "${staged}"
+  if ! verify_binary "${staged}"; then
+    rm -f -- "${staged}"
+    error "Candidate verification failed; the existing installation is unchanged."
+    exit 1
+  fi
   if [[ -f "${destination}" ]]; then
     previous_staged="$(mktemp "${INSTALL_DIR}/.${BINARY_NAME}.previous.XXXXXX")"
     cp -p "${destination}" "${previous_staged}"
@@ -156,23 +162,30 @@ download_and_install() {
   if [[ -f "${previous}" ]]; then
     ok "Previous binary preserved at ${previous}"
   fi
-}
+)
 
 # ── Verify installation ───────────────────────────────────────────────────────
 
+verify_binary() {
+  local candidate="$1" output expected
+  expected="${BINARY_NAME} ${VERSION#v}"
+  if ! output="$("${candidate}" --version 2>&1)"; then
+    error "Binary could not execute --version"
+    return 1
+  fi
+  if [[ "${output}" != "${expected}" ]]; then
+    error "Binary version did not match the requested release: expected ${expected}"
+    return 1
+  fi
+  ok "${output}"
+}
+
 verify_installation() {
-  # Ensure install dir is in PATH
+  verify_binary "${INSTALL_DIR}/${BINARY_NAME}" || return 1
   if ! command -v "${BINARY_NAME}" &>/dev/null; then
     warn "${INSTALL_DIR} is not in your PATH."
-    warn "Add this to your shell config (.bashrc, .zshrc, etc.):"
-    warn "  export PATH=\"\${HOME}/.local/bin:\${PATH}\""
-    warn "Then run: ${BINARY_NAME} --version"
-    return
+    warn "Add the selected install directory to your shell PATH."
   fi
-
-  local version_output
-  version_output="$("${INSTALL_DIR}/${BINARY_NAME}" --version 2>&1 || true)"
-  ok "${version_output}"
   ok "${SERVICE_NAME} installed successfully"
 }
 
