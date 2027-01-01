@@ -124,7 +124,7 @@ pub enum DiscoveredFrom {
 /// A single discovered compose project. This is the hand-off type B13 consumes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ComposeProject {
-    /// Project name (explicit `name:` field, else parent directory name).
+    /// Effective Compose project name reported by the active daemon or Compose CLI.
     pub name: String,
     /// Absolute paths to the project's compose file(s). May be empty when a
     /// running project reports no config files.
@@ -239,8 +239,8 @@ pub fn normalize_project_name(name: &str) -> String {
         .to_owned()
 }
 
-/// Extract the parent-directory name from a compose file path. Used as the
-/// project name when the file has no explicit top-level `name:` field.
+/// Derive the canonical directory-based fallback name. Actual discovery uses
+/// the Compose CLI to account for interpolation and environment overrides.
 pub fn project_name_from_path(file_path: &str) -> String {
     let parts: Vec<&str> = file_path.split('/').filter(|p| !p.is_empty()).collect();
     if parts.len() < 2 {
