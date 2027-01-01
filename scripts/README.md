@@ -15,7 +15,6 @@ Maintenance and automation scripts for the template. Shell scripts are written f
 | `check-dependency-updates.sh` | Report lockfile-compatible and latest dependency updates. |
 | `check-file-size.sh` | Pre-commit source file size budget. |
 | `check-runtime-current.sh` | Detect stale Docker/systemd runtimes. |
-| `check-yanked-exceptions.py` | Fail on unapproved or expired yanked dependency exceptions. |
 | `check-openapi.py` | Generate/check `docs/generated/openapi.json` for the REST API surface. |
 | `check-schema-docs.py` | Generate/check `docs/MCP_SCHEMA.md` and action docs. |
 | `check-scaffold-intent-contract.py` | Validate scaffold intent schema and examples without third-party dependencies. |
@@ -24,7 +23,8 @@ Maintenance and automation scripts for the template. Shell scripts are written f
 | `generate-cli.sh` | Generate a standalone CLI for this server via mcporter (requires running server). |
 | `pre-release-check.sh` | Full release-readiness gate, including schema/OpenAPI/scaffold contract drift checks. |
 | `refresh-docs.sh` | Refresh ignored reference docs with Axon/Repomix. |
-| `repair.sh` | Stop, rebuild, and restart the service via systemd or Docker Compose. |
+| `repair.sh` | Build before activation, verify readiness, and restore the previous binary or image on failure. |
+| `ops-fixture-tests.py` | Offline installer, repair, Docker workspace, staged release, and Registry workflow regression fixtures. |
 | `run-ascii-check.sh` | Collect tracked files and run `asciicheck.py`; pass `--fix` to rewrite in place. |
 | `sync-cargo.sh` | Sync `Cargo.lock` into plugin data directories. |
 | `test-mcp-auth.sh` | Smoke-test HTTP MCP bearer auth. |
@@ -140,17 +140,6 @@ just runtime-current
 
 Systemd mode compares the running process hash to the unit `ExecStart` binary and optional expected binary. Docker mode compares the running container image ID with the local Compose image ID.
 
-### `check-yanked-exceptions.py`
-
-```bash
-python3 scripts/check-yanked-exceptions.py
-```
-
-Runs the Cargo Deny advisories check and rejects every yanked dependency except
-the exact, documented, time-bounded exception in the script. It also fails once
-an exception reaches its expiry date, ensuring the waiver cannot become
-permanent by accident.
-
 ### `check-schema-docs.py`
 
 ```bash
@@ -236,11 +225,23 @@ The MCP spec and registry packs ignore huge SVG/Excalidraw diagrams to keep text
 ### `repair.sh`
 
 ```bash
-bash scripts/repair.sh
-just repair
+# Set this to the actual running deployment's readiness endpoint.
+SYNAPSE_REPAIR_READY_URL=http://127.0.0.1:40080/ready bash scripts/repair.sh
 ```
 
-Stops, rebuilds, and restarts the `synapse` service. Detects the active service manager automatically: prefers the `synapse.service` systemd user unit, then falls back to Docker Compose. Useful after an in-place binary update without a full `docker compose build`.
+For systemd or Compose, set `SYNAPSE_REPAIR_READY_URL` to the exact running
+service's `/ready` URL (the example uses the default port). A unit
+EnvironmentFile or Compose .env may configure a different port than your shell.
+The script checks readiness before building and again before activation; it
+refuses to repair if the endpoint is missing or unhealthy. Candidate and rollback
+readiness use the same explicit URL. If Compose loses readiness during the build,
+the original image tag is restored and the container is not recreated.
+
+Repairs exactly one active systemd or Compose deployment. It keeps the old service running during the build, saves the prior binary or image, activates the candidate, and verifies `/ready` before declaring success. Failed activation attempts restore the saved artifact and verify readiness; simultaneous or ambiguous active deployments are rejected. Use only for an explicitly approved service repair.
+
+### `ops-fixture-tests.py`
+
+Run `python3 scripts/ops-fixture-tests.py` for offline mocked operational regressions. This CI check does not install binaries, run services or publish releases.
 
 ### `run-ascii-check.sh`
 
@@ -314,3 +315,5 @@ just install-hooks
 ## Maintenance rule
 
 When adding, renaming, or changing a script, update this README and any Justfile recipe that calls it.
+
+`check-schema-docs.py --write` lists the typed MCP names from the operation registry. Run it with `--check` to detect drift.

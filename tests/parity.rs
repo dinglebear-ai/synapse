@@ -1,4 +1,4 @@
-//! Parity gate: assert every action listed in `synapse-mcp/docs/INVENTORY.md`
+//! Parity gate: assert every action listed in the checked-in compatibility inventory
 //! is reachable in synapse.
 //!
 //! # What this test checks
@@ -17,20 +17,18 @@
 //! for which topic keys (action:subaction pairs) are documented and wired. An
 //! action removed from either will cause this test to fail.
 //!
-//! # Skip behaviour
-//!
-//! The test **skips gracefully** (returns early without failing) when
-//! `../synapse-mcp/docs/INVENTORY.md` does not exist. This lets contributors
-//! work on synapse without the sibling repo checked out.
+//! The checked-in fixture is required, including in a clean CI checkout.
+//! It is a documented Rust compatibility baseline, not a direct comparison
+//! with the predecessor repository.
 //!
 //! # Non-vacuity
 //!
-//! The test asserts that at least 55 rows are parsed from INVENTORY (guards
+//! The test asserts that at least 60 rows are parsed from INVENTORY (guards
 //! against a silent file-format mismatch that would produce an empty table).
 //! It also verifies — at the bottom — that a bogus action and a bogus subaction
 //! are correctly reported as missing.
 
-use synapse::actions::is_known_action;
+use synapse::actions::{OperationTool, is_known_action, operation_for_shape};
 use synapse::mcp::help::topic_markdown;
 
 /// A single entry parsed from the INVENTORY table.
@@ -144,6 +142,14 @@ fn is_covered(row: &InventoryRow) -> bool {
         return false;
     }
 
+    let tool = match row.tool.as_str() {
+        "flux" => OperationTool::Flux,
+        "scout" => OperationTool::Scout,
+        _ => return false,
+    };
+    if operation_for_shape(tool, &row.action, row.subaction.as_deref()).is_none() {
+        return false;
+    }
     match &row.subaction {
         // Scout simples (no subaction) — the topic key is just the action name.
         None => topic_markdown(&row.action).is_some(),
@@ -156,32 +162,19 @@ fn is_covered(row: &InventoryRow) -> bool {
 }
 
 #[test]
-fn parity_with_synapse_mcp_inventory() {
-    // ── Locate INVENTORY.md ───────────────────────────────────────────────────
-    // The test runs from the cargo workspace root (synapse/); the sibling repo
-    // lives at ../synapse-mcp/.
-    let inventory_path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../synapse-mcp/docs/INVENTORY.md");
+fn parity_with_required_inventory() {
+    assert_inventory(include_str!("fixtures/compatibility-inventory.md"));
+}
 
-    if !inventory_path.exists() {
-        eprintln!(
-            "SKIP: {} not found — synapse-mcp sibling repo not checked out. \
-             Clone it alongside synapse to enable full parity verification.",
-            inventory_path.display()
-        );
-        return; // graceful skip, not a failure
-    }
-
-    let content = std::fs::read_to_string(&inventory_path).expect("failed to read INVENTORY.md");
-
+fn assert_inventory(content: &str) {
     // ── Parse rows ────────────────────────────────────────────────────────────
-    let rows = parse_inventory(&content);
+    let rows = parse_inventory(content);
 
     // Non-vacuity guard: if the parser is broken (format change, wrong file),
     // we'll parse zero rows and silently "pass" on an empty set. Reject that.
     assert!(
-        rows.len() >= 55,
-        "INVENTORY.md parsed only {} rows — expected ≥ 55. \
+        rows.len() >= 60,
+        "INVENTORY.md parsed only {} rows — expected ≥ 60. \
          The file format may have changed or the wrong file was read.",
         rows.len()
     );
@@ -268,4 +261,16 @@ fn negative_unknown_scout_subaction_is_not_covered() {
         !is_covered(&bogus_zfs),
         "is_covered should return false for an unknown zfs subaction"
     );
+}
+
+#[test]
+#[should_panic(expected = "parsed only")]
+fn empty_inventory_fails() {
+    assert_inventory("");
+}
+
+#[test]
+#[should_panic(expected = "parsed only")]
+fn malformed_inventory_fails() {
+    assert_inventory("| Tool | Action | Subaction |");
 }

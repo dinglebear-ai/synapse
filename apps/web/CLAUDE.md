@@ -23,11 +23,13 @@ The UI is built entirely on the **Aurora design system** — a shadcn-compatible
 ```
 
 **Install tokens first (one time only — already done):**
+
 ```bash
 pnpm dlx shadcn@latest add https://aurora.tootie.tv/r/aurora-tokens.json
 ```
 
 **Install any Aurora component:**
+
 ```bash
 pnpm dlx shadcn@latest add @aurora/aurora-button
 pnpm dlx shadcn@latest add @aurora/aurora-dialog
@@ -58,17 +60,17 @@ style={{ color: "#e6f4fb" }}
 
 **Key token groups:**
 
-| Group | Example vars |
-|-------|-------------|
-| Surfaces | `--aurora-page-bg`, `--aurora-nav-bg`, `--aurora-panel-medium`, `--aurora-panel-strong`, `--aurora-control-surface` |
-| Borders | `--aurora-border-default`, `--aurora-border-strong` |
-| Text | `--aurora-text-primary`, `--aurora-text-muted` |
-| Accent cyan | `--aurora-accent-primary` (#29b6f6), `--aurora-accent-strong`, `--aurora-accent-deep` |
-| Accent rose | `--aurora-accent-pink`, `--aurora-accent-pink-strong` |
-| Accent violet | `--aurora-accent-violet` (AI/automation identity) |
-| Status | `--aurora-success`, `--aurora-warn`, `--aurora-error`, `--aurora-info` |
-| Radii | `--aurora-radius-1` (14px), `--aurora-radius-2` (18px), `--aurora-radius-3` (22px) |
-| Typography | `--aurora-font-display` (Manrope), `--aurora-font-sans` (Inter), `--aurora-font-mono` (JetBrains Mono) |
+| Group         | Example vars                                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Surfaces      | `--aurora-page-bg`, `--aurora-nav-bg`, `--aurora-panel-medium`, `--aurora-panel-strong`, `--aurora-control-surface` |
+| Borders       | `--aurora-border-default`, `--aurora-border-strong`                                                                 |
+| Text          | `--aurora-text-primary`, `--aurora-text-muted`                                                                      |
+| Accent cyan   | `--aurora-accent-primary` (#29b6f6), `--aurora-accent-strong`, `--aurora-accent-deep`                               |
+| Accent rose   | `--aurora-accent-pink`, `--aurora-accent-pink-strong`                                                               |
+| Accent violet | `--aurora-accent-violet` (AI/automation identity)                                                                   |
+| Status        | `--aurora-success`, `--aurora-warn`, `--aurora-error`, `--aurora-info`                                              |
+| Radii         | `--aurora-radius-1` (14px), `--aurora-radius-2` (18px), `--aurora-radius-3` (22px)                                  |
+| Typography    | `--aurora-font-display` (Manrope), `--aurora-font-sans` (Inter), `--aurora-font-mono` (JetBrains Mono)              |
 
 Tokens are also exported to Tailwind via `@theme inline` in `globals.css`, so `bg-[var(--aurora-panel-medium)]` and similar utilities work as expected.
 
@@ -81,9 +83,9 @@ Tokens are also exported to Tailwind via `@theme inline` in `globals.css`, so `b
 Always use `cn()` from `@/lib/utils` — never concatenate className strings manually:
 
 ```tsx
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/utils";
 
-<div className={cn("base-class", isActive && "active-class", className)} />
+<div className={cn("base-class", isActive && "active-class", className)} />;
 ```
 
 ### Variants with CVA
@@ -91,7 +93,7 @@ import { cn } from "@/lib/utils"
 Aurora components use `class-variance-authority` for variants. When building a new component, follow the same pattern:
 
 ```tsx
-import { cva, type VariantProps } from "class-variance-authority"
+import { cva, type VariantProps } from "class-variance-authority";
 
 const myVariants = cva("base classes", {
   variants: {
@@ -99,7 +101,7 @@ const myVariants = cva("base classes", {
     size: { sm: "...", default: "...", lg: "..." },
   },
   defaultVariants: { variant: "aurora", size: "default" },
-})
+});
 ```
 
 ### Radix UI primitives

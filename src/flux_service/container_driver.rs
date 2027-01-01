@@ -13,7 +13,6 @@ use std::sync::Arc;
 use super::{
     FluxService,
     container_read::{self, ListFilters, LogOptions},
-    flatten_list_outcome,
 };
 use crate::docker_client::is_transport_dead;
 use crate::fanout::{FanoutOutcome, fanout};
@@ -47,72 +46,130 @@ fn bounded_stats_ids(containers: &[Value]) -> (Vec<String>, usize) {
     (ids, total)
 }
 
-impl FluxService {
-    /// List containers across target host(s), fanning out when `host` is unset.
-    /// Returns a flat host-tagged container list with a `partial`/`errors` block.
-    pub async fn container_list(&self, host: Option<&str>, filters: ListFilters) -> Result<Value> {
-        let hosts = self.target_docker_hosts(host).await?;
-        let clients = Arc::clone(&self.docker_clients);
-        let outcome = fanout(&hosts, move |h| {
-            let clients = Arc::clone(&clients);
-            let filters = filters.clone();
-            async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
-                container_read::list_on_host(client.as_ref(), &h.name, &filters)
-                    .await
-                    .map_err(|e| {
-                        if is_transport_dead(&e) {
-                            clients.invalidate(&h);
-                        }
-                        e.to_string()
-                    })
-            }
-        })
-        .await;
-        Ok(flatten_list_outcome(outcome, "containers"))
-    }
+// Leave envelope room for errors, metadata and the JSON array.
+const INVENTORY_BYTES: usize = crate::token_limit::MAX_RESPONSE_BYTES * 3 / 4;
 
-    /// Full-text search containers (name + image + labels) across target host(s).
-    pub async fn container_search(&self, host: Option<&str>, query: &str) -> Result<Value> {
-        let hosts = self.target_docker_hosts(host).await?;
-        let clients = Arc::clone(&self.docker_clients);
-        let filters = ListFilters::default();
-        let outcome = fanout(&hosts, move |h| {
-            let clients = Arc::clone(&clients);
-            let filters = filters.clone();
-            async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
-                container_read::list_on_host(client.as_ref(), &h.name, &filters)
-                    .await
-                    .map_err(|e| {
-                        if is_transport_dead(&e) {
-                            clients.invalidate(&h);
-                        }
-                        e.to_string()
-                    })
-            }
-        })
-        .await;
-        let mut result = flatten_list_outcome(outcome, "containers");
-        if let Some(arr) = result.get("containers").and_then(Value::as_array) {
-            let matches: Vec<Value> = arr
-                .iter()
-                .filter(|c| container_read::search_matches(c, query))
-                .cloned()
-                .collect();
-            // `flatten_list_outcome` always returns a `Value::Object`, so this
-            // branch is always taken. Prefer `if let` over `expect` (H-4).
-            if let Some(obj) = result.as_object_mut() {
-                obj.insert("count".into(), json!(matches.len()));
-                obj.insert("containers".into(), json!(matches));
-                obj.insert("query".into(), json!(query));
-            }
+#[derive(Default)]
+struct Inventory {
+    count: usize,
+    bytes: usize,
+    rows: Vec<Value>,
+}
+
+impl Inventory {
+    fn push(&mut self, row: Value) {
+        self.count += 1;
+        if self.bytes >= INVENTORY_BYTES {
+            return;
         }
-        Ok(result)
+        self.bytes += serde_json::to_vec(&row).map_or(INVENTORY_BYTES, |v| v.len() + 1);
+        if self.bytes <= INVENTORY_BYTES {
+            self.rows.push(row);
+        }
+    }
+}
+
+fn inventory_result(outcome: FanoutOutcome<Inventory, String>, query: Option<&str>) -> Value {
+    let partial = outcome.is_partial();
+    let (ok, errors) = match outcome {
+        FanoutOutcome::AllOk(ok) => (ok, vec![]),
+        FanoutOutcome::PartialSuccess { ok, errors } => (ok, errors),
+        FanoutOutcome::AllFailed(errors) => (vec![], errors),
+    };
+    let mut rows = Vec::new();
+    let mut total = 0;
+    let mut remaining = INVENTORY_BYTES;
+    for (_, batch) in ok {
+        total += batch.count;
+        if remaining == 0 {
+            continue;
+        }
+        if batch.bytes <= remaining {
+            remaining -= batch.bytes;
+            rows.extend(batch.rows);
+        } else {
+            for row in batch.rows {
+                let size = serde_json::to_vec(&row).map_or(INVENTORY_BYTES + 1, |v| v.len() + 1);
+                if size > remaining {
+                    break;
+                }
+                remaining -= size;
+                rows.push(row);
+            }
+            remaining = 0;
+        }
+    }
+    let mut result = json!({"count":total,"partial":partial});
+    if rows.len() < total {
+        result["truncated"] = json!(true);
+        result["returned"] = json!(rows.len());
+    }
+    result["containers"] = Value::Array(rows);
+    if let Some(q) = query {
+        result["query"] = json!(q);
+    }
+    if !errors.is_empty() {
+        result["errors"] = Value::Object(
+            errors
+                .into_iter()
+                .map(|(k, v)| (k, Value::String(v)))
+                .collect(),
+        );
+    }
+    result
+}
+
+impl FluxService {
+    /// List containers with a bounded prefix and complete matching count.
+    pub async fn container_list(&self, host: Option<&str>, filters: ListFilters) -> Result<Value> {
+        self.inventory(host, filters, None).await
     }
 
-    /// One-shot stats for one container, or every container on the host(s) when
-    /// `container_id` is `None`.
+    /// Filter before applying the inventory byte budget.
+    pub async fn container_search(&self, host: Option<&str>, query: &str) -> Result<Value> {
+        self.inventory(host, ListFilters::default(), Some(query))
+            .await
+    }
+
+    async fn inventory(
+        &self,
+        host: Option<&str>,
+        filters: ListFilters,
+        query: Option<&str>,
+    ) -> Result<Value> {
+        let hosts = self.target_docker_hosts(host).await?;
+        let clients = Arc::clone(&self.docker_clients);
+        let needle = query.map(str::to_owned);
+        let outcome = fanout(&hosts, move |h| {
+            let clients = Arc::clone(&clients);
+            let filters = filters.clone();
+            let needle = needle.clone();
+            async move {
+                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let mut batch = Inventory::default();
+                container_read::visit_inventory(client.as_ref(), &h.name, &filters, |row| {
+                    if needle
+                        .as_deref()
+                        .is_none_or(|q| container_read::search_matches(&row, q))
+                    {
+                        batch.push(row);
+                    }
+                })
+                .await
+                .map_err(|e| {
+                    if is_transport_dead(&e) {
+                        clients.invalidate(&h);
+                    }
+                    e.to_string()
+                })?;
+                Ok(batch)
+            }
+        })
+        .await;
+        Ok(inventory_result(outcome, query))
+    }
+
+    /// Collect one-shot statistics for the selected containers.
     pub async fn container_stats(
         &self,
         host: Option<&str>,

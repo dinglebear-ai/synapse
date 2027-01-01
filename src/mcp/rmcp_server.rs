@@ -17,7 +17,7 @@ use rmcp::{
         CallToolRequestParams, CallToolResponse, CallToolResult, GetPromptRequestParams,
         GetPromptResponse, Implementation, ListPromptsResult, ListResourcesResult, ListToolsResult,
         PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
-        ReadResourceResult, ServerCapabilities, ServerInfo, Tool,
+        ReadResourceResult, ServerCapabilities, ServerConfig, Tool,
     },
     service::{Peer, RequestContext},
 };
@@ -28,12 +28,11 @@ use crate::actions::{SynapseAction, required_scope_for_parsed_action};
 use crate::server::{AppState, AuthPolicy};
 
 use super::{
-    prompts, resources,
+    atomic, prompts, resources,
     response::{
         render_mcp_tool_output, tool_error_result, tool_result_from_text,
         validate_response_format_arg,
     },
-    schemas::tool_definitions,
     tools::execute_tool,
 };
 
@@ -60,7 +59,7 @@ impl ServerHandler for SynapseRmcpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         require_auth_context(&self.state, &context)?;
-        let tools = rmcp_tool_definitions()?;
+        let tools = rmcp_tool_definitions();
         tracing::debug!(tool_count = tools.len(), "MCP tools listed");
         Ok(ListToolsResult {
             tools,
@@ -74,7 +73,7 @@ impl ServerHandler for SynapseRmcpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let tool_name = request.name.to_string();
-        let arguments = request
+        let mut arguments = request
             .arguments
             .map(Value::Object)
             .unwrap_or_else(|| Value::Object(Map::new()));
@@ -89,13 +88,15 @@ impl ServerHandler for SynapseRmcpServer {
                 return Err(error);
             }
         };
-        if tool_name != "flux" && tool_name != "scout" {
-            let error = ErrorData::invalid_params(format!("unknown tool: {tool_name}"), None);
-            self.state
-                .activity
-                .record("mcp", &activity_action, false, Some("invalid request"));
-            return Err(error);
-        }
+        let tool_name = atomic::bind(&tool_name, &mut arguments)
+            .map_err(|message| {
+                self.state
+                    .activity
+                    .record("mcp", &activity_action, false, Some("invalid request"));
+                ErrorData::invalid_params(message, None)
+            })?
+            .to_owned();
+        let activity_action = activity_action_name(&tool_name, &arguments);
 
         // Extract action before scope check so a missing action returns the
         // more useful "action is required" validation error, not DENY_SCOPE.
@@ -312,8 +313,8 @@ impl ServerHandler for SynapseRmcpServer {
 
     // ── server info ───────────────────────────────────────────────────────────
 
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
@@ -329,51 +330,24 @@ impl ServerHandler for SynapseRmcpServer {
 
 // ── tool definition conversion ────────────────────────────────────────────────
 
-fn rmcp_tool_definitions() -> Result<Vec<Tool>, ErrorData> {
-    tool_definitions()
+fn rmcp_tool_definitions() -> Vec<Tool> {
+    atomic::catalog()
         .iter()
-        .cloned()
-        .map(rmcp_tool_from_json)
+        .map(|op| {
+            Tool::new_with_raw(
+                Cow::Owned(op.name.clone()),
+                Some(Cow::Owned(op.description.clone())),
+                Arc::new(op.schema.clone()),
+            )
+            .with_annotations(
+                rmcp::model::ToolAnnotations::new()
+                    .read_only(op.read_only())
+                    .destructive(op.spec.destructive)
+                    .idempotent(false)
+                    .open_world(true),
+            )
+        })
         .collect()
-}
-
-fn rmcp_tool_from_json(value: Value) -> Result<Tool, ErrorData> {
-    let name = value
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or_else(|| ErrorData::internal_error("tool definition missing name", None))?;
-    let description = value
-        .get("description")
-        .and_then(Value::as_str)
-        .map(|d| Cow::Owned(d.to_string()));
-    let input_schema = value
-        .get("inputSchema")
-        .and_then(Value::as_object)
-        .cloned()
-        .ok_or_else(|| ErrorData::internal_error("tool definition missing inputSchema", None))?;
-    let operation_tool = match name {
-        "flux" => crate::actions::OperationTool::Flux,
-        "scout" => crate::actions::OperationTool::Scout,
-        _ => return Err(ErrorData::internal_error("unknown tool definition", None)),
-    };
-    let operations = crate::actions::operations_for_tool(operation_tool).collect::<Vec<_>>();
-    let read_only = operations
-        .iter()
-        .all(|spec| spec.required_scope != Some(crate::actions::WRITE_SCOPE) && !spec.destructive);
-    let destructive = operations.iter().any(|spec| spec.destructive);
-
-    Ok(Tool::new_with_raw(
-        Cow::Owned(name.to_string()),
-        description,
-        Arc::new(input_schema),
-    )
-    .with_annotations(
-        rmcp::model::ToolAnnotations::new()
-            .read_only(read_only)
-            .destructive(destructive)
-            .idempotent(false)
-            .open_world(true),
-    ))
 }
 
 #[cfg(test)]

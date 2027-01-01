@@ -120,3 +120,13 @@ fn df_reports_nonzero_command_exit() {
         .expect_err("non-zero df exit must not become empty disk usage");
     assert!(error.to_string().contains("exit code 1"), "{error}");
 }
+
+#[test]
+fn process_prefix_excludes_incomplete_tail_and_marker() {
+    assert_eq!(
+        super::complete_ps_lines("head\nrow\npar\n[truncated]\n"),
+        ("head\nrow", true)
+    );
+    assert_eq!(super::complete_ps_lines("head\nrow"), ("head\nrow", false));
+    assert_eq!(super::complete_ps_lines("\n[truncated]\n"), ("", true));
+}

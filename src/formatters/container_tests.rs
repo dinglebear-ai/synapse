@@ -73,3 +73,24 @@ fn current_container_inspect_is_routed_and_redacts_secrets() {
     assert!(rendered.contains("MODE=prod"));
     assert!(!rendered.contains("do-not-print"));
 }
+
+#[test]
+fn truncated_inventory_indicates_total_and_returned_in_direct_and_default_output() {
+    for returned in [0, 1] {
+        let rows = if returned == 1 {
+            vec![json!({"name":"api","state":"running","image":"app:v1"})]
+        } else {
+            vec![]
+        };
+        let payload = json!({"count":5,"returned":returned,"truncated":true,"containers":rows});
+        let expected = format!("Showing {returned} of 5 matching containers (truncated)");
+        let direct = super::render_container_list_markdown(&payload);
+        assert!(direct.contains(&expected));
+        assert!(!direct.contains("No containers found"));
+        for op in ["list", "search"] {
+            let routed =
+                render_action_output("flux", "container", Some(op), None, &payload).unwrap();
+            assert!(routed.contains(&expected));
+        }
+    }
+}

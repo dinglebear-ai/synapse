@@ -10,7 +10,6 @@ const { spawnSync } = require("node:child_process");
 const {
   binaryPath,
   downloadUrl,
-  installRoot,
   releaseVersion,
   targetFor,
 } = require("../lib/platform");
@@ -114,6 +113,31 @@ function extract(archive, destination) {
   }
 }
 
+// Publish inside the destination filesystem only after the candidate has passed
+// verification. Temporary extraction and installed package can be separate mounts.
+function publishBinary(source, destination, version = releaseVersion()) {
+  const root = path.dirname(destination);
+  fs.mkdirSync(root, { recursive: true });
+  const staging = fs.mkdtempSync(path.join(root, ".synapse-candidate-"));
+  const candidate = path.join(staging, path.basename(destination));
+  try {
+    fs.copyFileSync(source, candidate, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(candidate, 0o755);
+    verifyBinary(candidate, version);
+    fs.renameSync(candidate, destination);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function verifyBinary(binary, version = releaseVersion()) {
+  const result = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 10_000 });
+  const expected = "synapse " + version.replace(/^v/, "");
+  if (result.error || result.status !== 0 || (result.stdout || "").trim() !== expected) {
+    throw new Error("binary version verification failed for " + version);
+  }
+}
+
 async function main() {
   if (process.env.SYNAPSE_RMCP_SKIP_DOWNLOAD === "1") {
     log("skipping binary download because SYNAPSE_RMCP_SKIP_DOWNLOAD=1");
@@ -124,8 +148,13 @@ async function main() {
   const destination = binaryPath();
 
   if (fs.existsSync(destination)) {
-    log(`${path.basename(destination)} already installed for ${releaseVersion()}`);
-    return;
+    try {
+      verifyBinary(destination);
+      log(`${path.basename(destination)} already installed for ${releaseVersion()}`);
+      return;
+    } catch {
+      log("existing binary does not match requested release; staging replacement");
+    }
   }
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "synapse-rmcp-install-"));
@@ -141,9 +170,7 @@ async function main() {
     verifyChecksum(archive, checksum);
     validateArchive(archive);
     extract(archive, staging);
-    fs.mkdirSync(installRoot(), { recursive: true });
-    fs.chmodSync(path.join(staging, target.binary), 0o755);
-    fs.renameSync(path.join(staging, target.binary), destination);
+    publishBinary(path.join(staging, target.binary), destination);
     log(`installed ${destination}`);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -157,4 +184,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { download, requireHttps, sha256, validateArchive, verifyChecksum };
+module.exports = { download, requireHttps, sha256, validateArchive, verifyChecksum, publishBinary, verifyBinary };

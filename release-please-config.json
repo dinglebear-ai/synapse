@@ -3,12 +3,14 @@
   "release-type": "rust",
   "include-v-in-tag": true,
   "include-component-in-tag": false,
+  "draft": true,
+  "force-tag-creation": true,
   "always-update": true,
   "bootstrap-sha": "d718d9470e2b54166fd0b74a1616d9c11eac828f",
   "label": "autorelease: pending,release-please",
   "release-label": "autorelease: tagged,release-please",
-  "pull-request-header": "This release PR is managed by release-please. Merge it to let release-please create the tag and GitHub Release.",
-  "pull-request-footer": "After release-please publishes the GitHub Release, release.yml builds and attaches binaries.",
+  "pull-request-header": "This release PR is managed by release-please. Merge it to create the tag and draft GitHub Release.",
+  "pull-request-footer": "The tag triggers release.yml. It stages and verifies both native binaries and checksums before publishing the draft; Docker builds from the same tag.",
   "changelog-sections": [
     {
       "type": "feat",

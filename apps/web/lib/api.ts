@@ -165,6 +165,15 @@ export function getHealth(signal?: AbortSignal): Promise<ApiResponse<HealthResul
   return apiFetch<HealthResult>(endpoint(WEB_APP_CONFIG.healthEndpoint), { signal });
 }
 
+/** GET /ready — bounded topology readiness, not reachability of remote hosts. */
+export function getReady(signal?: AbortSignal): Promise<ApiResponse<HealthResult>> {
+  return apiFetch<HealthResult>(
+    endpoint(WEB_APP_CONFIG.readyEndpoint),
+    { signal },
+    (value): value is HealthResult => isRecord(value) && value.status === "ready",
+  );
+}
+
 /** GET /status */
 export function getStatus(signal?: AbortSignal): Promise<ApiResponse<StatusResult>> {
   return apiFetch<StatusResult>(endpoint(WEB_APP_CONFIG.statusEndpoint), { signal });

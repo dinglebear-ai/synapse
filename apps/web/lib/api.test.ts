@@ -6,6 +6,7 @@ import {
   getActivity,
   getBearerToken,
   getCapabilities,
+  getReady,
   parseJsonBody,
   setBearerToken,
 } from "./api";
@@ -181,5 +182,29 @@ describe("request lifecycle and capabilities API", () => {
       error: "Invalid response payload",
       status: 200,
     });
+  });
+});
+
+describe("readiness", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("checks readiness separately from health", async () => {
+    const fetch = vi.fn(
+      async (_url: string) => new Response(JSON.stringify({ status: "ready" }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(getReady()).resolves.toEqual({ data: { status: "ready" } });
+    expect(fetch.mock.calls[0]?.[0]).toBe("/ready");
+  });
+  it("preserves unavailable status instead of treating readiness as live", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ status: "not_ready", error: "topology unavailable" }), {
+            status: 503,
+          }),
+      ),
+    );
+    await expect(getReady()).resolves.toEqual({ error: "topology unavailable", status: 503 });
   });
 });

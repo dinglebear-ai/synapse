@@ -285,7 +285,7 @@ fn logs_lines_clamped_to_max() {
 
 #[test]
 fn parse_time_spec_relative_forms() {
-    let now = chrono::Utc::now().timestamp() as i32;
+    let now = jiff::Timestamp::now().as_second() as i32;
     // 1h ago — allow a small slack for test execution time.
     let one_h = parse_time_spec("1h").unwrap();
     assert!((now - 3600 - one_h).abs() <= 2, "1h ≈ now-3600");

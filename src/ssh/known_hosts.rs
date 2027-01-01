@@ -101,7 +101,17 @@ pub(crate) fn parse_socket_pid(name: &str) -> Option<u32> {
     pid.parse::<u32>().ok()
 }
 
-/// Linux-only liveness check via `/proc/{pid}` — avoids pulling in `libc`/`nix`.
+/// Non-signaling liveness probe. Treat ambiguous and permission-denied results
+/// as alive; only remove sockets for a definitively absent process.
 pub(crate) fn pid_is_alive(pid: u32) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
+    let Some(pid) = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    else {
+        return true;
+    };
+    !matches!(
+        rustix::process::test_kill_process(pid),
+        Err(rustix::io::Errno::SRCH)
+    )
 }

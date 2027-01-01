@@ -282,7 +282,8 @@ impl FluxService {
     /// the exec seam. Fans out only for `checks` that need SSH.
     pub async fn host_doctor(&self, host: &str, checks: Vec<String>) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host)?;
-        let client = self.docker_clients.client_for(&h).await;
+        let client = tokio::sync::OnceCell::new();
+        let docker_client = || self.docker_clients.client_for(&h);
         let exec = self.exec_for_host(&h);
 
         // Partition: bollard checks first, exec-based checks deferred.
@@ -292,7 +293,7 @@ impl FluxService {
         for check in &checks {
             match check.as_str() {
                 "docker" => {
-                    let result = match &client {
+                    let result = match client.get_or_init(docker_client).await {
                         Ok(c) => match docker::info_on_host(c.as_ref(), &h.name).await {
                             Ok(info_val) => {
                                 let ver = info_val
@@ -326,7 +327,7 @@ impl FluxService {
                     pre_results.push(result);
                 }
                 "containers" => {
-                    let result = match &client {
+                    let result = match client.get_or_init(docker_client).await {
                         Ok(c) => {
                             match container_read::list_on_host(
                                 c.as_ref(),

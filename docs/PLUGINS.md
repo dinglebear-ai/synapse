@@ -193,9 +193,9 @@ Use this skill whenever you need to query or manage Synapse.
 ## Tier 1: MCP tool (preferred)
 Use when the Synapse MCP server is configured in your agent.
 
-scout(action="nodes")
-flux(action="docker", subaction="info")
-scout(action="help")          # always available, no auth required
+scout_nodes()
+flux_docker_info()
+scout_help()
 
 ## Tier 2: CLI binary
 Use when MCP is unavailable but the binary is installed in $PATH.
@@ -296,3 +296,7 @@ Each server should include tests that prove:
 - advisory failures exit `0`
 - blocking failures exit nonzero
 - Claude, Codex, and Gemini manifests use the same service name, endpoint, token setting, and credential fields
+
+## Native Claude and Codex Agent Plugin packages
+
+The self-contained local packs live in `plugins/synapse/claude` and `plugins/synapse/codex`. They launch `synapse mcp` from PATH and use existing local configuration, with no embedded credentials, monitors, or hooks. Build the native binary where needed. The original plugin directory retains its configured remote HTTP transport; do not switch an existing remote installation to local stdio implicitly. Generate both native packages with `python3 scripts/generate-native-plugins.py`.

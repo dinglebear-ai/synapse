@@ -103,3 +103,7 @@ Disabling the plugin mid-session does not stop an already-running monitor; it st
 4. Verify all manifests still omit explicit `version` fields.
 5. Verify no `hooks/` directory and no `hooks` manifest key have reappeared.
 6. Install through the target marketplace or local plugin path.
+
+## Native Claude and Codex Agent Plugin packages
+
+The self-contained local packs live in `plugins/synapse/claude` and `plugins/synapse/codex`. They launch `synapse mcp` from PATH and use existing local configuration, with no embedded credentials, monitors, or hooks. Build the native binary where needed. The original plugin directory retains its configured remote HTTP transport; do not switch an existing remote installation to local stdio implicitly. Generate both native packages with `python3 scripts/generate-native-plugins.py`.

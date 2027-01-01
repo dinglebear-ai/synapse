@@ -2,12 +2,12 @@
 
 Host, Docker, Compose, SSH, logs, ZFS, and file operations over MCP and CLI.
 
-Synapse is a full-parity Rust port of
+Synapse is a Rust port of
 [synapse-mcp](https://github.com/dinglebear-ai/synapse-mcp), built with the
 [rmcp](https://github.com/modelcontextprotocol/rust-sdk) framework.
 
-The server exposes two MCP tools (`flux` and `scout`) plus equivalent CLI
-commands, covering all 59 production actions from the original TypeScript server.
+The server exposes 60 typed MCP tools plus equivalent CLI
+commands, with a versioned action-level compatibility fixture. See [known parity gaps](#known-parity-gaps) for features that are not ported.
 
 ## Contents
 
@@ -50,7 +50,7 @@ project and keeps the operator-facing `synapse` binary.
 ## Capabilities And Boundaries
 
 Synapse provides local Docker, Compose, host, SSH, log, ZFS, and file-operation
-workflows through two MCP tools and the equivalent CLI:
+workflows through two operation families and the equivalent CLI:
 
 - `flux` manages Docker infrastructure, containers, Compose projects, and host
   inspection.
@@ -192,24 +192,31 @@ first; `plugins/README.md` maps each plugin option to its variable. Re-run
 
 | Surface | Status | Purpose |
 |---|---:|---|
-| MCP | Required | Agent-facing `flux` and `scout` tools |
+| MCP | Required | Typed `flux_*` and `scout_*` tools |
 | CLI | Required | Scriptable parity surface for operators |
 | REST | Compatibility | Thin local action endpoint for 14 of 59 actions |
 | Web | Present | Lightweight static admin shell |
 
 ## MCP Tool Reference
 
-Synapse exposes two MCP tools:
+Synapse exposes two operation families:
 
 - `flux`: Docker daemon, container, host, and Compose operations.
 - `scout`: SSH/local host inspection, filesystem reads, allowlisted exec,
   multi-host emit, file beam, ZFS, and logs.
 
-Both tools use an action-dispatched JSON shape:
+Each operation has a dedicated tool and a focused input schema. There are
+60 tools for 59 registry entries because each family has its own help tool.
+Omit `action` and `subaction`; the name fixes the route. Refresh your client
+catalog after upgrading. Existing clients can still call the old `flux` and
+`scout` routers, but they no longer appear in `tools/list`. CLI and REST are unchanged.
 
 ```json
-{"name":"flux","arguments":{"action":"docker","subaction":"info"}}
-{"name":"scout","arguments":{"action":"nodes"}}
+{"name":"flux_docker_info","arguments":{}}
+```
+
+```json
+{"name":"scout_nodes","arguments":{}}
 ```
 
 The detailed action tables below are curated README reference material. The
@@ -357,6 +364,8 @@ present; local operator usage can stay on stdio.
 | `recreate` | `synapse:write` | Recreate container with image pull (destructive); requires `host`, `container_id`; optional `pull` (default true) |
 | `exec` | `synapse:write` | Execute command inside container (destructive, execvp); requires `host`, `container_id`, `command` array |
 
+List/search `count` is the total observed matches on successful hosts. A bounded response includes `truncated: true` and `returned`; `partial` indicates host errors.
+
 #### `flux host` — Host inspection (9 actions)
 
 | Subaction | Scope | Description |
@@ -410,6 +419,8 @@ present; local operator usage can stay on stdio.
 | `emit` | `synapse:write` | Multi-host execution (destructive); requires `targets` array, `command`; optional `args`, `timeout_secs` |
 | `beam` | `synapse:write` | Bounded root-confined file transfer (destructive); requires `source_host`, `source_path`, `dest_host`, `dest_path`; both paths must be under configured Scout/Compose roots |
 
+Process results distinguish row-limit truncation from `transport_truncated`; the latter means the source output was incomplete before filtering.
+
 #### `scout zfs` — ZFS introspection (3 subactions)
 
 | Subaction | Scope | Description |
@@ -435,9 +446,7 @@ present; local operator usage can stay on stdio.
 
 ## Known Parity Gaps
 
-`synapse` achieves **action-level parity** with `synapse-mcp` — all 59
-production actions from `synapse-mcp/docs/INVENTORY.md` are implemented. However,
-the following features from the original TypeScript server are **not yet ported**:
+The predecessor inventory is not available in a clean checkout. CI verifies the versioned Rust action table (59 unique actions), not the original TypeScript implementation. The following original features are **not yet ported**:
 
 ### Not ported
 
@@ -540,7 +549,7 @@ Useful docs:
 - `docs/CONFIG.md` for environment and auth
 - `docs/QUICKSTART.md` for local smoke tests
 - `plugins/synapse/skills/synapse/SKILL.md` for agent usage guidance
-- `tests/parity.rs` for automated parity verification against synapse-mcp INVENTORY
+- `tests/parity.rs` for required parity verification against the versioned compatibility fixture
 
 ## Documentation
 
@@ -578,3 +587,19 @@ Source-of-truth docs and code are split as follows:
 ## License
 
 Original Dinglebear-authored portions of this project are licensed under [AGPL-3.0-only](LICENSE). Separate commercial licensing is available for organizations that need terms outside the AGPL. Third-party material remains under its original license. See [LICENSING.md](https://github.com/dinglebear-ai/synapse/blob/main/LICENSING.md).
+
+## OAuth token encryption
+
+The upgraded authentication library requires `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` in OAuth mode. Provision a 32-byte secret (for example, `openssl rand -hex 32`), store it securely in the server environment and keep it stable across restarts. Do not expose this key or regenerate it between runs. Bearer-only mode is unchanged.
+
+## Native Claude and Codex Agent Plugin packages
+
+The self-contained local packs live in `plugins/synapse/claude` and `plugins/synapse/codex`. They launch `synapse mcp` from PATH and use existing local configuration, with no embedded credentials, monitors, or hooks. Build the native binary where needed. The original plugin directory retains its configured remote HTTP transport; do not switch an existing remote installation to local stdio implicitly. Generate both native packages with `python3 scripts/generate-native-plugins.py`.
+
+### Native release architecture
+
+Release assets target Linux x86_64 and native Apple Silicon macOS arm64. The package launcher and shell installer select the matching checksummed archive; existing unsupported architectures remain unsupported. The hosted macOS job validates the binary is ARM64 and runs its version command.
+
+`SYNAPSE_MCP_YOLO` is an alias of the existing loopback-only confirmation override `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`. Both default off; if explicitly configured with conflicting values, startup fails. This alias does not grant authentication scopes or change binding restrictions or any existing protected operation policy.
+
+Native macOS supports remote workflows; Linux-specific local descriptor-confined file and command paths explicitly report unsupported until a native confinement backend is implemented. No path-based fallback is used. Host health metrics relying on Linux system facilities are not advertised as portable.

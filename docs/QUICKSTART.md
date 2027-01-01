@@ -39,8 +39,7 @@ cargo run --locked -- scout nodes
 cargo run --locked -- scout exec --host local --command hostname
 ```
 
-Synapse discovers SSH hosts from `~/.ssh/config` and always appends the built-in
-`local` host. Docker actions against `local` use `/var/run/docker.sock`.
+Synapse loads inline or file topology first, then adds SSH-discovered hosts. It adds the built-in `local` host only if that name is absent. Inspect `scout nodes` before selecting a host: the default local host uses `/var/run/docker.sock`, while an explicitly configured host may use another protocol.
 
 ## 3. Try the REST action endpoint
 

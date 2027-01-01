@@ -66,7 +66,7 @@ impl BollardClient {
     /// Connect to a **local** docker daemon. An explicit `docker_socket_path`
     /// wins (mirrors the TS factory's socket-path-first check); otherwise
     /// bollard's unix defaults (`DOCKER_HOST` / `/var/run/docker.sock`).
-    pub fn connect_local(host: &HostConfig) -> Result<Self> {
+    pub async fn connect_local(host: &HostConfig) -> Result<Self> {
         let docker = match host.docker_socket_path.as_deref() {
             Some(path) => {
                 Docker::connect_with_socket(path, CLIENT_TIMEOUT_SECS, API_DEFAULT_VERSION)
@@ -81,6 +81,10 @@ impl BollardClient {
                 format!("connect bollard to local docker for host {}", host.name)
             })?,
         };
+        let docker = docker
+            .negotiate_version()
+            .await
+            .context("negotiate local Docker API version")?;
         Ok(Self {
             docker,
             forward: None,
@@ -110,6 +114,10 @@ impl BollardClient {
             )
         })?;
 
+        let docker = docker
+            .negotiate_version()
+            .await
+            .context("negotiate remote Docker API version")?;
         Ok(Self {
             docker,
             forward: Some(forward),
@@ -177,16 +185,16 @@ impl ContainerOps for BollardClient {
     ) -> Result<(), bollard::errors::Error> {
         use bollard::query_parameters as q;
         match action {
-            ContainerAction::Start => {
-                self.docker
-                    .start_container(name, None::<q::StartContainerOptions>)
-                    .await
-            }
-            ContainerAction::Stop => {
-                self.docker
-                    .stop_container(name, None::<q::StopContainerOptions>)
-                    .await
-            }
+            ContainerAction::Start => self
+                .docker
+                .start_container(name, None::<q::StartContainerOptions>)
+                .await
+                .map(|_| ()),
+            ContainerAction::Stop => self
+                .docker
+                .stop_container(name, None::<q::StopContainerOptions>)
+                .await
+                .map(|_| ()),
             ContainerAction::Restart => {
                 self.docker
                     .restart_container(name, None::<q::RestartContainerOptions>)

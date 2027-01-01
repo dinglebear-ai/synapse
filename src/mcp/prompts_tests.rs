@@ -24,7 +24,8 @@ fn get_prompt_quick_start_returns_message() {
         panic!("expected text prompt");
     };
     let text = &content.text;
-    assert!(text.contains("\"subaction\":\"status\""));
+    assert!(text.contains("scout_nodes"));
+    assert!(text.contains("flux_host_status"));
     assert!(text.contains("\"host\":\"<returned-host>\""));
 }
 

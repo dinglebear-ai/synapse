@@ -19,11 +19,12 @@ last_reviewed: "2026-07-27"
 
 # Deployment
 
-Synapse supports three deployment modes:
+Synapse supports the following deployment modes:
 
 1. **Local development** with `just dev`.
 2. **Docker Compose** with `just docker-up`.
-3. **User systemd** with an installed release binary.
+3. **User systemd** with an installed Linux release binary.
+4. **Native macOS ARM64** for local stdio/CLI and remote workflows. Linux-specific local confined file and command execution reports unsupported; use the Linux service for those operations. Native release artifacts are built and verified by the hosted Apple Silicon job.
 
 ## Binary command surface
 
@@ -50,7 +51,7 @@ Every server binary exposes exactly two server modes and a CLI:
    ```bash
    just gen-token
    ```
-4. Choose Docker or systemd.
+4. Choose Docker, Linux systemd, or the native macOS binary for supported workflows.
 5. Verify runtime freshness:
    ```bash
    just runtime-current

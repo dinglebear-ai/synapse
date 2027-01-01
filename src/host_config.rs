@@ -429,10 +429,7 @@ fn expand_ssh_config_includes(root: &Path) -> Result<String> {
 pub fn load_ssh_config_file(path: &Path) -> Result<Vec<HostConfig>> {
     let expanded = expand_ssh_config_includes(path)?;
     let mut reader = BufReader::new(expanded.as_bytes());
-    let config = SshConfig::default().parse(
-        &mut reader,
-        ParseRule::ALLOW_UNKNOWN_FIELDS | ParseRule::ALLOW_UNSUPPORTED_FIELDS,
-    )?;
+    let config = SshConfig::default().parse(&mut reader, ParseRule::ALLOW_UNKNOWN_FIELDS)?;
 
     let mut hosts: Vec<HostConfig> = Vec::new();
 

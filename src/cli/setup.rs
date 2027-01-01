@@ -193,11 +193,22 @@ fn setup_repair(config: &Config) -> Result<SetupReport> {
     // session this is benign, but a proper fix would use flock(2) on the data dir.
     let data_dir = setup_data_dir()?;
     std::fs::create_dir_all(&data_dir)?;
-    write_env(&data_dir, config)?;
+    let mut config = config.clone();
+    if config
+        .mcp
+        .auth
+        .token_encryption_key
+        .as_deref()
+        .is_none_or(str::is_empty)
+    {
+        config.mcp.auth.token_encryption_key =
+            crate::config::persisted_token_encryption_key(&data_dir.join(".env"))?;
+    }
+    write_env(&data_dir, &config)?;
 
     // Re-run check after repair; `appdata_missing` is now resolved since
     // `create_dir_all` succeeded above.
-    let mut report = setup_check(config, false);
+    let mut report = setup_check(&config, false);
     report.ran_repair = true;
 
     Ok(report.finish())
@@ -251,6 +262,12 @@ fn check_auth(config: &Config, report: &mut SetupReport) {
         );
         require_oauth_field(
             report,
+            &config.mcp.auth.token_encryption_key,
+            "missing_oauth_encryption_key",
+            "SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY is required for OAuth mode",
+        );
+        require_oauth_field(
+            report,
             &Some(config.mcp.auth.admin_email.clone()),
             "missing_oauth_admin_email",
             "SYNAPSE_MCP_AUTH_ADMIN_EMAIL is required for OAuth mode",
@@ -294,6 +311,15 @@ fn write_env(data_dir: &Path, config: &Config) -> Result<()> {
 
     if let Some(token) = config.mcp.api_token.as_deref().filter(|v| !v.is_empty()) {
         lines.push(dotenv_assignment("SYNAPSE_MCP_TOKEN", token)?);
+    }
+    if let Some(v) = config
+        .mcp
+        .auth
+        .token_encryption_key
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        lines.push(dotenv_assignment("SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY", v)?);
     }
     if config.mcp.auth.mode == AuthMode::OAuth {
         lines.push("SYNAPSE_MCP_AUTH_MODE=oauth".into());

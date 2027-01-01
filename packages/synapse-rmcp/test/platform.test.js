@@ -18,6 +18,10 @@ test("maps linux platform to release asset", () => {
   });
 });
 
+test("maps Apple Silicon to its native release archive", () => {
+  assert.deepEqual(targetFor("darwin", "arm64"), { asset: "synapse-macos-arm64.tar.gz", binary: "synapse" });
+});
+
 test("rejects unsupported platforms", () => {
   assert.throws(() => targetFor("linux", "riscv64"), /Unsupported platform/);
   assert.throws(() => targetFor("win32", "x64"), /Unsupported platform/);

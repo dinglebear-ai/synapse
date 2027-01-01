@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "synapse",
+  "description": "Synapse infrastructure administration skills and MCP integration.",
+  "repository": "https://github.com/dinglebear-ai/synapse",
+  "author": {
+    "name": "dinglebear-ai"
+  },
+  "license": "AGPL-3.0-only"
+}

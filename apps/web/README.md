@@ -14,15 +14,15 @@ Three pages:
 
 ## Stack
 
-| Layer | Choice |
-|---|---|
-| Framework | Next.js 16 (App Router, static export) |
-| Runtime | React 19 |
-| Language | TypeScript 6 (strict) |
-| Styles | Tailwind CSS 4 + Aurora design tokens |
-| Components | shadcn/ui scaffolding over Radix UI primitives |
-| Icons | shadcn configured for lucide; add lucide-react when introducing icons |
-| Fonts | Manrope (display), Inter (sans), JetBrains Mono (mono) |
+| Layer      | Choice                                                                |
+| ---------- | --------------------------------------------------------------------- |
+| Framework  | Next.js 16 (App Router, static export)                                |
+| Runtime    | React 19                                                              |
+| Language   | TypeScript 6 (strict)                                                 |
+| Styles     | Tailwind CSS 4 + Aurora design tokens                                 |
+| Components | shadcn/ui scaffolding over Radix UI primitives                        |
+| Icons      | shadcn configured for lucide; add lucide-react when introducing icons |
+| Fonts      | Manrope (display), Inter (sans), JetBrains Mono (mono)                |
 
 ## Dev commands
 
@@ -58,14 +58,14 @@ Dark mode is forced (`<html className="dark">`). All colors are CSS custom prope
 
 **Token layers** (defined in `components/aurora.css`):
 
-| Category | Examples |
-|---|---|
-| Surfaces | `--aurora-page-bg`, `--aurora-panel-medium`, `--aurora-control-surface` |
-| Borders | `--aurora-border-default`, `--aurora-border-strong` |
-| Text | `--aurora-text-primary`, `--aurora-text-muted` |
-| Accents | `--aurora-accent-*` (cyan), `--aurora-accent-pink*` (rose) |
-| Status | `--aurora-success`, `--aurora-warn`, `--aurora-error`, `--aurora-info` |
-| Radii | `--aurora-radius-1` (14px), `--aurora-radius-2` (18px), `--aurora-radius-3` (22px) |
+| Category | Examples                                                                           |
+| -------- | ---------------------------------------------------------------------------------- |
+| Surfaces | `--aurora-page-bg`, `--aurora-panel-medium`, `--aurora-control-surface`            |
+| Borders  | `--aurora-border-default`, `--aurora-border-strong`                                |
+| Text     | `--aurora-text-primary`, `--aurora-text-muted`                                     |
+| Accents  | `--aurora-accent-*` (cyan), `--aurora-accent-pink*` (rose)                         |
+| Status   | `--aurora-success`, `--aurora-warn`, `--aurora-error`, `--aurora-info`             |
+| Radii    | `--aurora-radius-1` (14px), `--aurora-radius-2` (18px), `--aurora-radius-3` (22px) |
 
 Aurora tokens are bridged to shadcn's `--primary`, `--card`, `--destructive` aliases in `globals.css`.
 

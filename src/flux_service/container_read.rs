@@ -29,7 +29,6 @@
 use anyhow::Result;
 use bollard::container::LogOutput;
 use bollard::query_parameters::{ListContainersOptions, LogsOptions, StatsOptions, TopOptions};
-use chrono::Utc;
 use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
 
@@ -93,6 +92,18 @@ pub async fn list_on_host(
     host_name: &str,
     filters: &ListFilters,
 ) -> Result<Vec<Value>, bollard::errors::Error> {
+    let mut out = Vec::new();
+    visit_inventory(client, host_name, filters, |row| out.push(row)).await?;
+    Ok(out)
+}
+
+/// Consume summaries as they are created, without retaining a second full list.
+pub(super) async fn visit_inventory(
+    client: &dyn ContainerOps,
+    host_name: &str,
+    filters: &ListFilters,
+    mut visit: impl FnMut(Value) + Send,
+) -> Result<(), bollard::errors::Error> {
     let state = filters.state.as_deref().unwrap_or("all");
     let mut opts = ListContainersOptions {
         // `running` only → all=false is sufficient; anything else needs all=true.
@@ -106,7 +117,7 @@ pub async fn list_on_host(
     }
 
     let containers = client.list_containers(Some(opts)).await?;
-    let mut out = Vec::new();
+
     for c in &containers {
         if !state_matches(state, c.state.as_ref()) {
             continue;
@@ -125,9 +136,9 @@ pub async fn list_on_host(
         {
             continue;
         }
-        out.push(summary_to_value(c, host_name));
+        visit(summary_to_value(c, host_name));
     }
-    Ok(out)
+    Ok(())
 }
 
 /// True when `state` (filter) is `all` or matches the container's serialized state.
@@ -375,7 +386,7 @@ pub fn parse_time_spec(spec: &str) -> Result<i32> {
                 'h' => 3600,
                 _ => 86400,
             };
-            let now = Utc::now().timestamp();
+            let now = jiff::Timestamp::now().as_second();
             return Ok((now - value * mult) as i32);
         }
     }
@@ -384,9 +395,9 @@ pub fn parse_time_spec(spec: &str) -> Result<i32> {
         return Ok(spec.parse::<i64>()? as i32);
     }
     // Absolute RFC 3339 / ISO 8601.
-    let dt = chrono::DateTime::parse_from_rfc3339(spec)
+    let dt = time::OffsetDateTime::parse(spec, &time::format_description::well_known::Rfc3339)
         .map_err(|e| anyhow::anyhow!("invalid time spec {spec:?}: {e}"))?;
-    Ok(dt.timestamp() as i32)
+    Ok(dt.unix_timestamp() as i32)
 }
 
 #[cfg(test)]

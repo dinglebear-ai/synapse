@@ -61,7 +61,7 @@ pub async fn ps(
 
     let output = output.require_success(&format!("ps on {}", host.name))?;
 
-    let raw = output.stdout;
+    let (raw, transport_truncated) = complete_ps_lines(&output.stdout);
     let limit = limit.unwrap_or(50) as usize;
 
     // Parse: header line + data lines.
@@ -79,7 +79,7 @@ pub async fn ps(
         lines.retain(|l| l.contains(g));
     }
 
-    let truncated = lines.len() > limit;
+    let truncated = transport_truncated || lines.len() > limit;
     let rows: Vec<String> = lines
         .into_iter()
         .take(limit)
@@ -92,6 +92,7 @@ pub async fn ps(
         "header": header,
         "rows": rows,
         "truncated": truncated,
+        "transport_truncated": transport_truncated,
     }))
 }
 
@@ -131,4 +132,17 @@ pub async fn df(
         "path": path,
         "disk_usage": output.stdout.trim(),
     }))
+}
+
+// The retained prefix may end mid-row. Never present it as a process.
+fn complete_ps_lines(raw: &str) -> (&str, bool) {
+    match raw.strip_suffix("\n[truncated]\n") {
+        Some(prefix) => (
+            prefix
+                .rsplit_once('\n')
+                .map_or("", |(complete, _)| complete),
+            true,
+        ),
+        None => (raw, false),
+    }
 }

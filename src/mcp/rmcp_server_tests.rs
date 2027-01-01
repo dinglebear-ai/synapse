@@ -9,8 +9,8 @@ use crate::{
 };
 
 use super::{
-    parse_mcp_action, reject_unknown_action_before_scope, rmcp_tool_definitions,
-    rmcp_tool_from_json, scope_satisfied, tool_result_from_json,
+    parse_mcp_action, reject_unknown_action_before_scope, rmcp_tool_definitions, scope_satisfied,
+    tool_result_from_json,
 };
 
 fn scopes(s: &[&str]) -> Vec<String> {
@@ -189,22 +189,44 @@ fn unknown_action_is_rejected_as_validation_before_scope() {
 }
 
 #[test]
-fn rmcp_tool_definitions_include_flux_and_scout_tools() {
-    let tools = rmcp_tool_definitions().expect("tool definitions should convert");
-    let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
-
-    assert_eq!(names, ["flux", "scout"]);
-    assert!(
-        tools
-            .iter()
-            .all(|tool| tool.input_schema.contains_key("properties"))
-    );
-    for tool in tools {
-        let annotations = tool
-            .annotations
-            .expect("mixed tools need conservative annotations");
-        assert_eq!(annotations.read_only_hint, Some(false));
-        assert_eq!(annotations.destructive_hint, Some(true));
+fn tools_have_unique_typed_schemas_and_per_operation_scope() {
+    let tools = rmcp_tool_definitions();
+    let mut names = std::collections::HashSet::new();
+    assert_eq!(tools.len(), crate::actions::OPERATION_SPECS.len() + 1);
+    assert_eq!(tools.len(), 60);
+    for (tool, op) in tools.iter().zip(super::atomic::catalog()) {
+        assert!(names.insert(tool.name.to_string()));
+        assert!(!matches!(tool.name.as_ref(), "flux" | "scout"));
+        assert_eq!(tool.input_schema["additionalProperties"], false);
+        let props = tool.input_schema["properties"].as_object().unwrap();
+        assert!(!props.contains_key("action") && !props.contains_key("subaction"));
+        assert!(props.values().all(|v| v["type"].is_string()), "{}", op.name);
+        let mut args = json!({});
+        for &key in op.spec.required_params {
+            args[key] = match key {
+                "targets" => json!([{"host":"fixture"}]),
+                "force" => json!(true),
+                "command" if op.domain == "flux" => json!(["pwd"]),
+                _ => json!("fixture"),
+            };
+        }
+        if op.name == "scout_delta" {
+            args["content"] = json!("fixture");
+        }
+        let domain = super::atomic::bind(&op.name, &mut args).unwrap();
+        let parsed = parse_mcp_action(domain, &args).unwrap();
+        assert_eq!(
+            required_scope_for_parsed_action(&parsed),
+            op.spec.required_scope,
+            "{}",
+            op.name
+        );
+        let annotations = tool.annotations.as_ref().unwrap();
+        assert_eq!(
+            annotations.read_only_hint,
+            Some(op.spec.required_scope != Some(WRITE_SCOPE) && !op.spec.destructive)
+        );
+        assert_eq!(annotations.destructive_hint, Some(op.spec.destructive));
         assert_eq!(annotations.open_world_hint, Some(true));
     }
 }
@@ -227,20 +249,23 @@ fn operational_errors_are_caller_visible_tool_results() {
 }
 
 #[test]
-fn rmcp_tool_from_json_rejects_missing_required_fields() {
-    let missing_name = rmcp_tool_from_json(json!({
-        "description": "nope",
-        "inputSchema": {}
-    }))
-    .expect_err("missing name should be rejected");
-    assert!(missing_name.message.contains("missing name"));
-
-    let missing_schema = rmcp_tool_from_json(json!({
-        "name": "flux",
-        "description": "nope"
-    }))
-    .expect_err("missing input schema should be rejected");
-    assert!(missing_schema.message.contains("missing inputSchema"));
+fn atomic_routes_reject_overrides_missing_inputs_and_unrelated_fields() {
+    use super::atomic::bind;
+    assert!(bind("flux_container_list", &mut json!({"subaction":"stop"})).is_err());
+    assert!(bind("scout_nodes", &mut json!({"action":"exec"})).is_err());
+    assert!(bind("flux_container_stop", &mut json!({"container_id":"x"})).is_err());
+    assert!(bind("flux_host_info", &mut json!({"project":"wrong"})).is_err());
+    assert!(
+        bind(
+            "scout_delta",
+            &mut json!({"source_host":"a","source_path":"/tmp","content":"x","target_path":"y"})
+        )
+        .is_err()
+    );
+    assert!(bind("unknown", &mut json!({})).is_err());
+    let mut args = json!({"action":"nodes"});
+    assert_eq!(bind("scout", &mut args).unwrap(), "scout");
+    assert_eq!(args, json!({"action":"nodes"}));
 }
 
 #[test]

@@ -84,6 +84,11 @@ impl SshExecutor for MockComposeExec {
         let stdout = match program {
             "docker" => self.ls_stdout.clone(),
             "find" => self.find_stdout.clone(),
+            "python3" => {
+                let name = self.cat_stdout.strip_prefix("name: ").map(str::trim);
+                let names: Vec<_> = args.iter().skip(2).map(|_| name).collect();
+                serde_json::to_string(&names).unwrap()
+            }
             "cat" => {
                 if args.last().is_some() {
                     self.cat_stdout.clone()
@@ -694,4 +699,21 @@ fn dedupe_docker_hosts_keeps_hosts_when_daemon_discovery_fails_or_has_no_id() {
         deduped.into_iter().map(|h| h.name).collect::<Vec<_>>(),
         ["first", "unknown", "failed"]
     );
+}
+
+#[tokio::test]
+async fn legacy_compose_name_resolves_to_canonical_discovery() {
+    let mock = Arc::new(MockComposeExec::with_scanned_project(
+        "My.App",
+        "/compose/My.App/compose.yml",
+    ));
+    let mut flux = flux_with_hosts(vec![compose_host("nashost")]);
+    flux.compose = Arc::new(ComposeDiscovery::new(mock));
+    let host = compose_host("nashost");
+    for name in ["My.App", "myapp"] {
+        assert_eq!(
+            flux.resolve_compose_project(&host, name).await.unwrap(),
+            vec!["/compose/My.App/compose.yml"]
+        );
+    }
 }

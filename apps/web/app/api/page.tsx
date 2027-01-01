@@ -124,7 +124,7 @@ export default function ApiPage() {
             </thead>
             <tbody>
               {[
-                ["MCP", 'flux(action="docker", subaction="df") / scout(action="nodes")'],
+                ["MCP", "flux_docker_df() / scout_nodes()"],
                 [
                   "REST",
                   `POST ${WEB_APP_CONFIG.restEndpoint} {"action":"flux.docker.df","params":{}}`,

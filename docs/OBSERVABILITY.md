@@ -27,8 +27,8 @@ Synapse exposes fast, redacted status surfaces for humans, agents, and deploymen
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `GET /health` | Public | Fast liveness + upstream connectivity. |
-| `GET /ready` | Public | Bounded host-topology readiness. |
+| `GET /health` | Public | Fast local process liveness only. |
+| `GET /ready` | Public | Bounded host-topology loading readiness; not a remote connectivity probe. |
 | `GET /status` | Public | Local redacted runtime metadata. |
 | `GET /metrics` | Bearer | Prometheus-compatible metrics (optional). |
 | `/mcp` | Auth policy | MCP Streamable HTTP endpoint. |

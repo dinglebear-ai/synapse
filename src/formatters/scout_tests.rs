@@ -81,3 +81,20 @@ fn zfs_pools_annotates_health() {
     assert!(output.contains('●'));
     assert!(output.contains('⚠'));
 }
+
+#[test]
+fn process_renderer_supports_current_and_legacy_shapes_and_truncation() {
+    let current = serde_json::json!({"host":"fixture","header":"USER PID","rows":["root 42"],"truncated":true,"transport_truncated":true});
+    let rendered = super::render_scout_ps_markdown(&current);
+    assert!(rendered.contains("Processes: 1"));
+    assert!(rendered.contains("USER PID\nroot 42"));
+    assert!(rendered.contains("truncated by transport"));
+    let routed =
+        crate::formatters::render_action_output("scout", "ps", None, None, &current).unwrap();
+    assert!(routed.contains("truncated by transport"));
+    let legacy = serde_json::json!({"host":"fixture","processes":"USER PID\nroot 42"});
+    let rendered = super::render_scout_ps_markdown(&legacy);
+    assert!(rendered.contains("Processes: 1"));
+    assert!(rendered.contains("USER PID\nroot 42"));
+    assert!(!rendered.contains("truncated"));
+}

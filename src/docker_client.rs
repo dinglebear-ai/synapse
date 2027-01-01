@@ -26,8 +26,8 @@
 //!     `docker_socket_path` wins, else `connect_with_unix_defaults()`.
 //!   - Remote (SSH): `pool.checkout(host)` → `ForwardedSocket::open(session,
 //!     forward_socket_path(host))` → `connect_with_socket(path, …)`.
-//! - **API version negotiation:** use bollard's `API_DEFAULT_VERSION` — do not
-//!   hardcode a version string (locked decision).
+//! - **API version negotiation:** start with bollard's `API_DEFAULT_VERSION` and
+//!   negotiate down to the daemon's supported version on connection.
 //! - **BrokenPipe eviction** (HIGH, perf-oracle): a cached client whose SSH
 //!   tunnel died returns IO `BrokenPipe` / `ConnectionRefused`. [`is_transport_dead`]
 //!   classifies those; [`DockerClientCache::invalidate`] evicts the cache entry

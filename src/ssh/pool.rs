@@ -219,12 +219,13 @@ impl SshPool {
             Ok(pooled) => pooled,
             Err(e) => {
                 // Connect failed: `OnceCell` resets itself, but the empty cell
-                // would linger in the map (`evict_idle` skips uninitialised
+                // would linger in the map until the next sweep (including cancelled
                 // cells). Drop it so `len()`/metrics don't count a ghost entry
                 // and the next checkout starts fresh — but only if it's still
                 // our uninitialised cell (another task may have raced a success).
-                self.sessions
-                    .remove_if(&key, |_, c| c.get().is_none() && Arc::ptr_eq(c, &cell));
+                self.sessions.remove_if(&key, |_, c| {
+                    c.get().is_none() && Arc::ptr_eq(c, &cell) && Arc::strong_count(c) == 2
+                });
                 return Err(e);
             }
         };
@@ -264,26 +265,30 @@ impl SshPool {
     /// Directly callable so the idle-eviction unit test can drive it after
     /// `tokio::time::advance` instead of waiting on the spawned interval.
     pub fn evict_idle(&self, now: Instant) {
-        let stale: Vec<String> = self
+        // A checkout always holds a cell Arc while connecting. A map-only
+        // empty cell means the last future was cancelled. Recheck under lock.
+        let stale: Vec<_> = self
             .sessions
             .iter()
             .filter(|entry| {
-                // Only evict cells whose session has successfully initialised
-                // and has been idle long enough. Cells still connecting are
-                // skipped so we don't interrupt an in-flight connect.
-                entry
-                    .value()
-                    .get()
-                    .map(|pooled| pooled.idle_for(now) >= IDLE_TIMEOUT)
-                    .unwrap_or(false)
+                Arc::strong_count(entry.value()) == 1
+                    && entry
+                        .value()
+                        .get()
+                        .is_none_or(|p| p.idle_for(now) >= IDLE_TIMEOUT)
             })
-            .map(|entry| entry.key().clone())
+            .map(|entry| (entry.key().clone(), Arc::clone(entry.value())))
             .collect();
-        for key in stale {
-            if let Some((_, cell)) = self.sessions.remove(&key)
-                && let Some(pooled) = take_initialized(cell)
-            {
-                spawn_close(pooled);
+        for (key, expected) in stale {
+            if let Some((_, cell)) = self.sessions.remove_if(&key, |_, c| {
+                Arc::ptr_eq(c, &expected)
+                    && Arc::strong_count(c) == 2
+                    && c.get().is_none_or(|p| p.idle_for(now) >= IDLE_TIMEOUT)
+            }) {
+                drop(expected);
+                if let Some(pooled) = take_initialized(cell) {
+                    spawn_close(pooled);
+                }
             }
         }
     }
@@ -426,3 +431,7 @@ impl SshExecutor for SshPool {
         super::transfer::transfer_file(self, source_host, source_path, dest_host, dest_path).await
     }
 }
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod eviction_tests;

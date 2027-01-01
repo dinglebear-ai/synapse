@@ -21,6 +21,10 @@ struct MockExec {
     ls_stdout: String,
     /// Explicit compose names returned by the remote batch parser.
     names: std::collections::HashMap<String, String>,
+    fail_names: bool,
+    fail_after_name_batches: Option<usize>,
+    name_calls: AtomicUsize,
+    partial_find: bool,
     calls: AtomicUsize,
     find_calls: AtomicUsize,
     ls_calls: AtomicUsize,
@@ -32,6 +36,10 @@ impl MockExec {
             find_stdout: String::new(),
             ls_stdout: String::new(),
             names: std::collections::HashMap::new(),
+            fail_names: false,
+            fail_after_name_batches: None,
+            name_calls: AtomicUsize::new(0),
+            partial_find: false,
             calls: AtomicUsize::new(0),
             find_calls: AtomicUsize::new(0),
             ls_calls: AtomicUsize::new(0),
@@ -70,18 +78,33 @@ impl SshExecutor for MockExec {
         let (stdout, exit_code) = match program {
             "find" => {
                 self.find_calls.fetch_add(1, Ordering::SeqCst);
-                (self.find_stdout.clone(), Some(0))
+                (
+                    self.find_stdout.clone(),
+                    Some(if self.partial_find { 1 } else { 0 }),
+                )
             }
             "docker" => {
                 self.ls_calls.fetch_add(1, Ordering::SeqCst);
                 (self.ls_stdout.clone(), Some(0))
             }
             "python3" => {
-                let names: std::collections::HashMap<&str, &str> = args[2..]
+                let names: Vec<String> = args[2..]
                     .iter()
-                    .filter_map(|path| self.names.get(*path).map(|name| (*path, name.as_str())))
+                    .map(|path| {
+                        self.names
+                            .get(*path)
+                            .cloned()
+                            .unwrap_or_else(|| project_name_from_path(path))
+                    })
                     .collect();
-                (serde_json::to_string(&names).unwrap(), Some(0))
+                let reply = serde_json::to_string(&names).unwrap();
+                assert!(reply.len() < 16_384, "fixture reply exceeded transport cap");
+                let batch = self.name_calls.fetch_add(1, Ordering::SeqCst);
+                let failed = self.fail_names
+                    || self
+                        .fail_after_name_batches
+                        .is_some_and(|limit| batch >= limit);
+                (reply, Some(if failed { 1 } else { 0 }))
             }
             other => panic!("unexpected program in mock: {other}"),
         };
@@ -128,30 +151,49 @@ fn project_name_from_path_uses_parent_dir() {
         "myapp"
     );
     assert_eq!(project_name_from_path("compose.yaml"), "");
+    assert_eq!(
+        project_name_from_path("/compose/MyApp/compose.yml"),
+        "myapp"
+    );
+    assert_eq!(
+        project_name_from_path("/compose/_My.App/compose.yml"),
+        "myapp"
+    );
+    assert_eq!(project_name_from_path("/compose/--_x/compose.yml"), "x");
 }
 
-#[tokio::test]
-async fn embedded_compose_name_parser_runs_in_real_python() {
+#[test]
+fn embedded_compose_name_parser_runs_in_real_python() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("compose.yml");
-    std::fs::write(&file, "name: \"explicit-project\"\nservices: {}\n").unwrap();
-    let path = file.to_str().unwrap();
-
-    let output = crate::runtime_budget::run_local_command(
-        "python3",
-        &["-c", COMPOSE_NAME_BATCH_SCRIPT, path],
-        None,
+    std::fs::write(&file, "name: ${STACK_NAME:-production}\nservices: {}\n").unwrap();
+    let docker = dir.path().join("docker");
+    std::fs::write(
+        &docker,
+        r#"#!/bin/sh
+cat <<'JSON'
+{"name":"production","services":{"fixture":{"environment":{"REDACT_ME":"test-only"}}}}
+JSON
+"#,
     )
-    .await
     .unwrap();
-    assert!(output.success(), "python stderr: {}", output.stderr);
-
-    let names: std::collections::HashMap<String, String> =
-        serde_json::from_str(&output.stdout).unwrap();
-    assert_eq!(
-        names.get(path).map(String::as_str),
-        Some("explicit-project")
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = file.to_str().unwrap();
+    let paths = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap_or_default()
     );
+    let output = std::process::Command::new("python3")
+        .env("PATH", paths)
+        .args(["-c", COMPOSE_NAME_BATCH_SCRIPT, path])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let names: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(names, vec!["production"]);
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("test-only"));
 }
 
 #[test]
@@ -353,7 +395,10 @@ impl SshExecutor for BlockingDiscoveryExec {
             }
             "docker" => String::new(),
             "find" => "/compose/alpha/compose.yml\n".into(),
-            "python3" => serde_json::json!({args[2]: "alpha"}).to_string(),
+            "python3" => {
+                assert_eq!(args.len(), 3, "single project fixture");
+                serde_json::json!(["alpha"]).to_string()
+            }
             other => panic!("unexpected program in mock: {other}"),
         };
         Ok(CommandOutput {
@@ -457,4 +502,108 @@ async fn empty_find_and_ls_yield_empty_list() {
     let host = host_with_paths(&["/nonexistent"]);
     let projects = disco.list(&host).await.unwrap();
     assert!(projects.is_empty());
+}
+
+#[tokio::test]
+async fn failed_name_resolution_reports_error_and_does_not_cache() {
+    let mut mock = MockExec::new().with_find("/compose/project/compose.yml");
+    mock.fail_names = true;
+    let mock = Arc::new(mock);
+    let disco = ComposeDiscovery::new(mock.clone());
+    let host = host_with_paths(&["/compose"]);
+    assert!(disco.list(&host).await.is_err());
+    assert!(disco.list(&host).await.is_err());
+    assert_eq!(mock.find_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn partial_find_is_not_cached_as_complete_inventory() {
+    let mut mock = MockExec::new().with_find("/compose/project/compose.yml");
+    mock.partial_find = true;
+    let mock = Arc::new(mock);
+    let disco = ComposeDiscovery::new(mock.clone());
+    let host = host_with_paths(&["/compose"]);
+    assert_eq!(disco.list(&host).await.unwrap().len(), 1);
+    assert_eq!(disco.list(&host).await.unwrap().len(), 1);
+    assert_eq!(mock.find_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn scan_reports_normalized_name_and_refuses_ambiguous_config_paths() {
+    let mock = Arc::new(MockExec::new().with_ls("").with_find(
+        "/compose/MyApp/compose.yml\n/compose/_My.App/compose.yml\n/compose/Other.Stack/compose.yml\n"
+    ));
+    let discovery = ComposeDiscovery::new(mock);
+    let projects = discovery
+        .list(&host_with_paths(&["/compose"]))
+        .await
+        .unwrap();
+    assert_eq!(projects.len(), 2);
+    assert_eq!(projects[0].name, "myapp");
+    assert!(
+        projects[0].config_files.is_empty(),
+        "ambiguous names must not select arbitrary paths"
+    );
+    assert_eq!(projects[1].name, "otherstack");
+    assert_eq!(
+        projects[1].primary_config_file(),
+        Some("/compose/Other.Stack/compose.yml")
+    );
+}
+
+#[tokio::test]
+async fn scan_identity_change_is_rejected_before_an_operation() {
+    let path = "/compose/fixture/compose.yml";
+    let mock = Arc::new(MockExec::new().with_name(path, "changed"));
+    let discovery = ComposeDiscovery::new(mock);
+    let project = ComposeProject {
+        name: "production".to_owned(),
+        config_files: vec![path.to_owned()],
+        status: String::new(),
+        service_count: 0,
+        discovered_from: DiscoveredFrom::Scan,
+    };
+    let error = discovery
+        .verify_scan_name(&host_with_paths(&["/compose"]), &project)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("identity changed"));
+}
+
+#[tokio::test]
+async fn compose_name_resolution_chunks_large_replies_below_transport_cap() {
+    let paths: Vec<String> = (0..100)
+        .map(|i| format!("/compose/{i}/compose.yml"))
+        .collect();
+    let mut mock = MockExec::new().with_ls("").with_find(paths.join("\n"));
+    for (i, path) in paths.iter().enumerate() {
+        mock = mock.with_name(path, format!("p{i}-{}", "a".repeat(245)));
+    }
+    let mock = Arc::new(mock);
+    let discovery = ComposeDiscovery::new(mock.clone());
+    let projects = discovery
+        .list(&host_with_paths(&["/compose"]))
+        .await
+        .unwrap();
+    assert_eq!(projects.len(), 100);
+    assert_eq!(mock.total_calls(), 6, "ls + find + 4 bounded name batches");
+}
+
+#[tokio::test]
+async fn failed_later_name_batch_returns_prior_results_without_caching_them() {
+    let paths: Vec<String> = (0..40)
+        .map(|i| format!("/compose/{i}/compose.yml"))
+        .collect();
+    let mut mock = MockExec::new().with_ls("").with_find(paths.join("\n"));
+    mock.fail_after_name_batches = Some(1);
+    let mock = Arc::new(mock);
+    let discovery = ComposeDiscovery::new(mock.clone());
+    let host = host_with_paths(&["/compose"]);
+    assert_eq!(discovery.list(&host).await.unwrap().len(), 32);
+    let calls = mock.total_calls();
+    assert!(discovery.list(&host).await.is_err());
+    assert!(
+        mock.total_calls() > calls,
+        "partial discovery must not be cached"
+    );
 }

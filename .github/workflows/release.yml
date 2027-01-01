@@ -1,16 +1,20 @@
 name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Existing release tag to attach assets to, e.g. v0.5.2"
+        description: "Existing release tag to stage or resume, e.g. v0.5.2"
         required: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: synapse-release-${{ inputs.tag_name || github.ref_name }}
+  cancel-in-progress: false
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -22,6 +26,7 @@ jobs:
     outputs:
       tag_name: ${{ steps.meta.outputs.tag_name }}
       release_name: ${{ steps.meta.outputs.release_name }}
+      tag_sha: ${{ steps.meta.outputs.tag_sha }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -32,14 +37,13 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_NAME: ${{ github.event.release.name }}
+          RELEASE_TAG: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag_name }}
         run: |
           set -euo pipefail
-          if [[ "${EVENT_NAME}" == "release" ]]; then
+          if [[ "${EVENT_NAME}" == "push" ]]; then
             tag="${RELEASE_TAG}"
-            release_name="${RELEASE_NAME}"
+            release_name="synapse-rmcp ${tag}"
           else
             tag="${INPUT_TAG}"
             if [[ -z "$tag" ]]; then
@@ -51,8 +55,15 @@ jobs:
           [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || {
             echo "::error::invalid release tag: ${tag}"; exit 1;
           }
-          echo "tag_name=${tag}" >> "$GITHUB_OUTPUT"
-          echo "release_name=${release_name}" >> "$GITHUB_OUTPUT"
+          tag_sha="$(git rev-list -n 1 "refs/tags/${tag}")"
+          [[ -n "$tag_sha" ]]
+          package_version="$(git show "$tag_sha:packages/synapse-rmcp/package.json" | jq -r .version)"
+          [[ "v$package_version" == "$tag" ]] || { echo "::error::npm package version does not match tag"; exit 1; }
+          {
+            echo "tag_sha=$tag_sha"
+            echo "tag_name=${tag}"
+            echo "release_name=${release_name}"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     needs: release-meta
@@ -68,17 +79,32 @@ jobs:
             artifact: synapse-linux-x86_64
             archive: synapse-x86_64.tar.gz
             ext: ""
-    runs-on: ubuntu-24.04
+            runner: ubuntu-24.04
+          - target: aarch64-apple-darwin
+            artifact: synapse-macos-arm64
+            archive: synapse-macos-arm64.tar.gz
+            ext: ""
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ needs.release-meta.outputs.tag_name }}
+          ref: ${{ needs.release-meta.outputs.tag_sha }}
+
+      - name: Install native Rust on Apple Silicon
+        if: runner.os == 'macOS'
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.99.1"
+          targets: ${{ matrix.target }}
 
       - name: Install Rust and kache
+        if: runner.os == 'Linux'
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           targets: ${{ matrix.target }}
 
       - name: Build web assets
@@ -92,18 +118,32 @@ jobs:
             pnpm build
           fi
 
-      - name: Build (linux)
-        if: matrix.target == 'x86_64-unknown-linux-gnu'
+      - name: Build target
         run: cargo build --release --locked --target ${{ matrix.target }} --bin synapse
 
       - name: Stage artifact + checksum
+        env:
+          TAG: ${{ needs.release-meta.outputs.tag_name }}
         run: |
+          set -euo pipefail
           cp "target/${{ matrix.target }}/release/synapse${{ matrix.ext }}" "${{ matrix.artifact }}"
-          sha256sum "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256"
+          test "$("./${{ matrix.artifact }}" --version)" = "synapse ${TAG#v}"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            test "$(uname -m)" = arm64
+            file "${{ matrix.artifact }}" | grep -q arm64
+            shasum -a 256 "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256"
+          else
+            sha256sum "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256"
+          fi
           mkdir -p archive
           cp "${{ matrix.artifact }}" "archive/synapse${{ matrix.ext }}"
-          tar -C archive -czf "${{ matrix.archive }}" "synapse${{ matrix.ext }}"
-          sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
+          COPYFILE_DISABLE=1 tar -C archive -czf "${{ matrix.archive }}" "synapse${{ matrix.ext }}"
+          test "$(tar -tzf "${{ matrix.archive }}")" = "synapse${{ matrix.ext }}"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
+          else
+            sha256sum "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
+          fi
 
       - name: Attest distributed archive provenance
         uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4
@@ -124,6 +164,8 @@ jobs:
     needs: [release-meta, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - name: Download release assets
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.0
@@ -131,13 +173,53 @@ jobs:
           path: dist/release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3
-        with:
-          tag_name: ${{ needs.release-meta.outputs.tag_name }}
-          name: ${{ needs.release-meta.outputs.release_name }}
-          target_commitish: ${{ github.sha }}
-          files: dist/release-assets/*
+      - name: Stage complete assets and publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-meta.outputs.tag_name }}
+          RELEASE_NAME: ${{ needs.release-meta.outputs.release_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$RELEASE_NAME"
+          fi
+          draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          if [[ "$draft" != true ]]; then
+            # Never mix a retained published archive with a newly generated checksum.
+            # Reject incomplete pairs before uploading anything.
+            for archive in synapse-x86_64.tar.gz synapse-macos-arm64.tar.gz; do
+              has_archive=false
+              has_checksum=false
+              if grep -Fxq "$archive" <<< "$assets"; then has_archive=true; fi
+              if grep -Fxq "$archive.sha256" <<< "$assets"; then has_checksum=true; fi
+              if [[ "$has_archive" != "$has_checksum" ]]; then
+                echo "::error::Published release has incomplete artifact/checksum pair: $archive"
+                exit 1
+              fi
+            done
+          fi
+          for file in dist/release-assets/*; do
+            name="$(basename "$file")"
+            if [[ "$draft" == true ]]; then
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY" --clobber
+            elif ! grep -Fxq "$name" <<< "$assets"; then
+              # Existing published releases may be repaired without replacing
+              # an already published artifact or hiding existing releases.
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          for required in synapse-x86_64.tar.gz synapse-x86_64.tar.gz.sha256 synapse-macos-arm64.tar.gz synapse-macos-arm64.tar.gz.sha256; do
+            grep -Fxq "$required" <<< "$assets" || {
+              echo "::error::Release is missing $required"
+              exit 1
+            }
+          done
+          if [[ "$draft" == true ]]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi
 
   npm:
     needs: [release-meta, publish-release]
@@ -149,7 +231,7 @@ jobs:
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          ref: ${{ needs.release-meta.outputs.tag_name }}
+          ref: ${{ needs.release-meta.outputs.tag_sha }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
@@ -217,3 +299,17 @@ jobs:
             sleep 5
           done
           npm_config_cache="$cache" npx -y "@dinglebear/synapse@${{ steps.npm-version.outputs.version }}" --version
+
+  registry:
+    name: Publish exact release to MCP Registry
+    needs: [release-meta, publish-release, npm]
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@befa67c7b7f976235bf3fbced6ede93293a7f405
+    with:
+      checkout-ref: ${{ needs.release-meta.outputs.tag_sha }}
+      expected-version: ${{ needs.release-meta.outputs.tag_name }}
+      manifest-path: server.json
+      version-prefix: v
+    secrets:
+      MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}

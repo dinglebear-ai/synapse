@@ -453,3 +453,20 @@ fn allow_destructive_env_parse_rejects_invalid() {
     }
     assert!(result.is_err(), "\"maybe\" should not be a valid bool");
 }
+
+#[test]
+fn confirmation_alias_is_opt_in_and_conflicts_fail() {
+    let mut flags = super::env::ConfirmationOverride::default();
+    assert!(!flags.resolve(false).unwrap());
+    flags.record("SYNAPSE_MCP_YOLO", "true").unwrap();
+    assert!(flags.resolve(false).unwrap());
+    flags
+        .record("SYNAPSE_MCP_ALLOW_DESTRUCTIVE", "false")
+        .unwrap();
+    assert!(flags.resolve(false).is_err());
+    flags
+        .record("SYNAPSE_MCP_ALLOW_DESTRUCTIVE", "true")
+        .unwrap();
+    assert!(flags.resolve(false).unwrap());
+    assert!(flags.record("SYNAPSE_MCP_YOLO", "maybe").is_err());
+}

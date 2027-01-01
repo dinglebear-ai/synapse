@@ -41,7 +41,7 @@ updated: 2026-07-30
 | `SYNAPSE_HOSTS_CONFIG` | Inline host topology as a JSON array; highest priority |
 | `SYNAPSE_CONFIG_FILE` | Path to a hosts config file; used when inline hosts are unset |
 
-When neither variable is set, Synapse falls back to `~/.ssh/config` discovery. The declared host `protocol` is authoritative; omitted protocols default to `ssh`, while the built-in `local` host explicitly selects local execution. Loopback SSH endpoints therefore retain their configured user, key, and port. Recursive SSH `Include` files are tracked for live topology refresh.
+Synapse loads inline hosts first (or the configuration file if inline hosts are unset), then adds SSH-discovered entries that do not replace explicit hosts. It adds the built-in `local` entry only when no host named `local` exists. Inspect `scout nodes` to verify the resolved host and protocol before selecting a target. The declared host `protocol` is authoritative; omitted protocols default to `ssh`, while the built-in `local` host explicitly selects local execution. Loopback SSH endpoints therefore retain their configured user, key, and port. Recursive SSH `Include` files are tracked for live topology refresh.
 
 Per-host `exec_allowlist` entries enable explicitly trusted custom commands with a zero-argument policy. Commands that require arguments must have a built-in typed argument policy. `scoutReadRoots` and `composeSearchPaths` also constrain both endpoints of `scout beam`; sensitive paths and symlink traversal remain blocked.
 
@@ -52,3 +52,9 @@ Per-host `exec_allowlist` entries enable explicitly trusted custom commands with
 | `LoopbackDev` | loopback bind or loopback no-auth | no auth, no scopes |
 | `Mounted` bearer | non-loopback with `SYNAPSE_MCP_TOKEN` | bearer auth and scope checks |
 | `Mounted` OAuth | `SYNAPSE_MCP_AUTH_MODE=oauth` | OAuth/JWT auth and scope checks |
+
+## OAuth token encryption
+
+The upgraded authentication library requires `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` in OAuth mode. Provision a 32-byte secret (for example, `openssl rand -hex 32`), store it securely in the server environment and keep it stable across restarts. Do not expose this key or regenerate it between runs. Bearer-only mode is unchanged.
+
+`SYNAPSE_MCP_YOLO` is an alias of the existing loopback-only confirmation override `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`. Both default off; if explicitly configured with conflicting values, startup fails. This alias does not grant authentication scopes or change binding restrictions or any existing protected operation policy.

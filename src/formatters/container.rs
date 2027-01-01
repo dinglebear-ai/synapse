@@ -37,6 +37,17 @@ fn container_status_symbol(state: &str) -> char {
 // Container list
 // ──────────────────────────────────────────────
 
+pub(crate) fn inventory_truncation_message(data: &Value) -> Option<String> {
+    if data.get("truncated").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let returned = data.get("returned").and_then(Value::as_u64)?;
+    let total = data.get("count").and_then(Value::as_u64)?;
+    Some(format!(
+        "Showing {returned} of {total} matching containers (truncated)"
+    ))
+}
+
 /// Format `docker container ls -a --format '{{json .}}'` output as markdown.
 ///
 /// Accepts container output from the shared service response which
@@ -85,7 +96,12 @@ pub fn render_container_list_markdown(data: &Value) -> String {
         });
 
     if containers.is_empty() {
-        return "Docker Containers\n\nNo containers found.".to_owned();
+        return format!(
+            "Docker Containers\n\n{}",
+            inventory_truncation_message(data)
+                .as_deref()
+                .unwrap_or("No containers found.")
+        );
     }
 
     // Determine states for legend
@@ -104,7 +120,10 @@ pub fn render_container_list_markdown(data: &Value) -> String {
     let lines_count = containers.len();
     let mut lines: Vec<String> = Vec::new();
     lines.push("Docker Containers".to_owned());
-    lines.push(format!("Showing {lines_count} containers"));
+    lines.push(
+        inventory_truncation_message(data)
+            .unwrap_or_else(|| format!("Showing {lines_count} containers")),
+    );
     if has_multiple_states {
         lines.push("Legend: ● running  ◐ restarting  ○ stopped".to_owned());
     }

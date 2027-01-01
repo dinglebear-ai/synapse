@@ -174,13 +174,22 @@ pub fn render_scout_exec_markdown(data: &Value) -> String {
     let host = str_field(data, "host");
     let path = str_field(data, "path");
     let command = str_field(data, "command");
-    let exit_code = data.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(0);
+    let exit_code = data.get("exit_code").and_then(|v| v.as_i64());
     let stdout = data.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
     let timestamp = format_timestamp();
-    let status_symbol = if exit_code == 0 { '✓' } else { '✗' };
+    let status_symbol = if exit_code == Some(0) { '✓' } else { '✗' };
+    let exit_code = exit_code
+        .map(|code| code.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let stderr = data.get("stderr").and_then(Value::as_str).unwrap_or("");
+    let stderr_section = if stderr.is_empty() {
+        String::new()
+    } else {
+        format!("\n\n**Error output:**\n```\n{stderr}\n```")
+    };
 
     format!(
-        "{status_symbol} Command Execution: {host}:{path}\nExit: {exit_code}\n{timestamp}\n\n**Command:** `{command}`\n**Exit:** {exit_code}\n\n**Output:**\n```\n{stdout}\n```"
+        "{status_symbol} Command Execution: {host}:{path}\nExit: {exit_code}\n{timestamp}\n\n**Command:** `{command}`\n**Exit:** {exit_code}\n\n**Output:**\n```\n{stdout}\n```{stderr_section}"
     )
 }
 
@@ -188,18 +197,46 @@ pub fn render_scout_exec_markdown(data: &Value) -> String {
 // Scout process list
 // ──────────────────────────────────────────────
 
-/// Format a process listing as markdown.
-///
-/// Expects `host` and `processes` (raw string from ps output).
+pub(crate) fn ps_truncation_message(data: &Value) -> Option<&'static str> {
+    if data.get("transport_truncated").and_then(Value::as_bool) == Some(true) {
+        Some("Process output truncated by transport; rows are incomplete.")
+    } else if data.get("truncated").and_then(Value::as_bool) == Some(true) {
+        Some("Process output truncated at requested row limit.")
+    } else {
+        None
+    }
+}
+
+/// Format a process listing from current header/rows or legacy raw output.
 pub fn render_scout_ps_markdown(data: &Value) -> String {
     let host = str_field(data, "host");
-    let processes = data.get("processes").and_then(|v| v.as_str()).unwrap_or("");
-    let lines: Vec<&str> = processes.lines().filter(|l| !l.trim().is_empty()).collect();
-    let process_count = if lines.len() > 1 { lines.len() - 1 } else { 0 };
+    let (processes, process_count) = if let Some(rows) = data.get("rows").and_then(Value::as_array)
+    {
+        let rows: Vec<&str> = rows.iter().filter_map(Value::as_str).collect();
+        let header = data.get("header").and_then(Value::as_str).unwrap_or("");
+        (
+            std::iter::once(header)
+                .chain(rows.iter().copied())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            rows.len(),
+        )
+    } else {
+        let raw = data.get("processes").and_then(Value::as_str).unwrap_or("");
+        let count = raw
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count()
+            .saturating_sub(1);
+        (raw.to_owned(), count)
+    };
     let timestamp = format_timestamp();
-
+    let notice = ps_truncation_message(data)
+        .map(|message| format!("\n{message}"))
+        .unwrap_or_default();
     format!(
-        "Process Listing: {host}\nProcesses: {process_count}\n{timestamp}\n\n```\n{processes}\n```"
+        "Process Listing: {host}\nProcesses: {process_count}{notice}\n{timestamp}\n\n{}",
+        markdown_code_block(None, &processes)
     )
 }
 

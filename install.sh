@@ -16,7 +16,7 @@
 #   3. Installs it to ~/.local/bin (no root required)
 #   4. Verifies the installation with --version
 #
-# Requirements: Linux x86_64, curl, tar, sha256sum
+# Requirements: Linux x86_64 or macOS arm64, curl, tar, sha256sum or shasum
 # =============================================================================
 
 set -euo pipefail
@@ -56,33 +56,13 @@ ok()    { printf "${C_GREEN}[OK]${C_RESET}    %s\n" "$*"; }
 # ── Detect OS and architecture ────────────────────────────────────────────────
 
 detect_platform() {
-  local arch
-
-  case "$(uname -s)" in
-    Linux) ;;
-    Darwin)
-      error "macOS release binaries are not published."
-      error "Build from source: cargo install --git https://github.com/${REPO}"
-      exit 1
-      ;;
-    *)
-      error "Unsupported OS: $(uname -s)"
-      error "Build from source: cargo install --git https://github.com/${REPO}"
-      exit 1
-      ;;
+  case "$(uname -s):$(uname -m)" in
+    Linux:x86_64|Linux:amd64) PLATFORM=x86_64 ;;
+    Darwin:arm64) PLATFORM=macos-arm64 ;;
+    *) error "Unsupported platform: $(uname -s)/$(uname -m)"
+       error "Build from source: cargo install --git https://github.com/${REPO}"
+       exit 1 ;;
   esac
-
-  case "$(uname -m)" in
-    x86_64|amd64) arch="x86_64" ;;
-    *)
-      error "Unsupported architecture: $(uname -m)"
-      error "Only x86_64 release binaries are published."
-      error "Build from source: cargo install --git https://github.com/${REPO}"
-      exit 1
-      ;;
-  esac
-
-  PLATFORM="${arch}"
   ARCHIVE_EXT="tar.gz"
 }
 
@@ -108,10 +88,11 @@ resolve_version() {
 
 # ── Download and install ──────────────────────────────────────────────────────
 
-download_and_install() {
+download_and_install() (
   local tmp_dir
   tmp_dir="$(mktemp -d)"
-  trap 'rm -rf -- "${tmp_dir}"' RETURN
+  staged=""
+  trap 'rm -rf -- "${tmp_dir}"; if [[ -n "${staged}" ]]; then rm -f -- "${staged}"; fi' EXIT
 
   # TEMPLATE: Replace with your release asset URL pattern. Common examples:
   #   https://github.com/org/repo/releases/download/vX.Y.Z/binary-linux-x86_64.tar.gz
@@ -125,7 +106,7 @@ download_and_install() {
 
   if ! curl --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 15 --max-time 120 -fsSL --progress-bar "${url}" -o "${tmp_dir}/${archive}"; then
     error "Download failed: ${url}"
-    error "Check that ${REPO}/releases has an asset for ${PLATFORM}"
+    error "Check that ${REPO}/releases has a complete release for ${PLATFORM}; select a previous qualified tag with SYNAPSE_VERSION if needed."
     exit 1
   fi
 
@@ -134,7 +115,11 @@ download_and_install() {
   info "Verifying checksum..."
   curl --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 15 --max-time 30 -fsSL \
     "${sums_url}" -o "${tmp_dir}/${archive}.sha256"
-  (cd "${tmp_dir}" && sha256sum --check --strict "${archive}.sha256")
+  if command -v sha256sum >/dev/null; then
+    (cd "${tmp_dir}" && sha256sum --check --strict "${archive}.sha256")
+  else
+    (cd "${tmp_dir}" && shasum -a 256 -c "${archive}.sha256")
+  fi
   ok "Checksum verified"
 
   info "Extracting..."
@@ -162,6 +147,11 @@ download_and_install() {
   previous="${destination}.previous"
   staged="$(mktemp "${INSTALL_DIR}/.${BINARY_NAME}.new.XXXXXX")"
   install -m 755 "${binary}" "${staged}"
+  if ! verify_binary "${staged}"; then
+    rm -f -- "${staged}"
+    error "Candidate verification failed; the existing installation is unchanged."
+    exit 1
+  fi
   if [[ -f "${destination}" ]]; then
     previous_staged="$(mktemp "${INSTALL_DIR}/.${BINARY_NAME}.previous.XXXXXX")"
     cp -p "${destination}" "${previous_staged}"
@@ -172,23 +162,30 @@ download_and_install() {
   if [[ -f "${previous}" ]]; then
     ok "Previous binary preserved at ${previous}"
   fi
-}
+)
 
 # ── Verify installation ───────────────────────────────────────────────────────
 
+verify_binary() {
+  local candidate="$1" output expected
+  expected="${BINARY_NAME} ${VERSION#v}"
+  if ! output="$("${candidate}" --version 2>&1)"; then
+    error "Binary could not execute --version"
+    return 1
+  fi
+  if [[ "${output}" != "${expected}" ]]; then
+    error "Binary version did not match the requested release: expected ${expected}"
+    return 1
+  fi
+  ok "${output}"
+}
+
 verify_installation() {
-  # Ensure install dir is in PATH
+  verify_binary "${INSTALL_DIR}/${BINARY_NAME}" || return 1
   if ! command -v "${BINARY_NAME}" &>/dev/null; then
     warn "${INSTALL_DIR} is not in your PATH."
-    warn "Add this to your shell config (.bashrc, .zshrc, etc.):"
-    warn "  export PATH=\"\${HOME}/.local/bin:\${PATH}\""
-    warn "Then run: ${BINARY_NAME} --version"
-    return
+    warn "Add the selected install directory to your shell PATH."
   fi
-
-  local version_output
-  version_output="$("${INSTALL_DIR}/${BINARY_NAME}" --version 2>&1 || true)"
-  ok "${version_output}"
   ok "${SERVICE_NAME} installed successfully"
 }
 

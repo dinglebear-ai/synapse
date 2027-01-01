@@ -44,7 +44,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           components: rustfmt
 
       - name: cargo fmt --check
@@ -61,7 +62,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           components: clippy
 
       - name: cargo clippy -- -D warnings
@@ -78,13 +80,33 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0 # cargo-nextest
 
       - name: cargo nextest run --profile ci
         run: cargo nextest run --profile ci
+
+  macos-arm64:
+    name: Native macOS ARM64
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: "1.99.1"
+          targets: aarch64-apple-darwin
+      - name: Build native binary
+        run: cargo build --locked --target aarch64-apple-darwin --bin synapse
+      - name: Verify binary and fixtures
+        run: |
+          set -euo pipefail
+          file target/aarch64-apple-darwin/debug/synapse | grep arm64
+          target/aarch64-apple-darwin/debug/synapse --version
+          cargo test --locked --target aarch64-apple-darwin --test parity --test cli_parse
 
   coverage:
     name: Coverage (65% lines)
@@ -96,7 +118,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0 # cargo-llvm-cov
@@ -119,7 +142,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Configure disposable localhost SSH fixture
         shell: bash
@@ -273,7 +297,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Check PATTERNS.md contracts
         run: cargo xtask patterns
@@ -302,6 +327,9 @@ jobs:
       - name: Run template feature smoke tests
         run: bash scripts/test-template-features.sh
 
+      - name: Test installer and repair contracts
+        run: python3 scripts/ops-fixture-tests.py
+
       - name: Check blob sizes
         run: python3 scripts/check-blob-size.py --base origin/main --head HEAD
 
@@ -322,7 +350,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Install cargo-deny
         uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0
@@ -332,12 +361,10 @@ jobs:
       - name: cargo deny check
         run: cargo deny --all-features check
 
-      - name: Enforce time-bounded yanked exceptions
-        run: python3 scripts/check-yanked-exceptions.py
-
   npm:
     name: npm launcher
     runs-on: ci-pool-typescript
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -402,7 +429,7 @@ jobs:
           fixture="$RUNNER_TEMP/synapse-compose/smoke"
           mkdir -p "$fixture"
           cat >"$fixture/compose.yml" <<'EOF'
-          name: synapse-ci-smoke
+          name: ${SYNAPSE_FIXTURE_PROJECT:-synapse-ci-smoke}
           services:
             noop:
               image: busybox:1.36

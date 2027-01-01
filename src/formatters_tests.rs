@@ -820,3 +820,13 @@ fn truncate_long_string_gets_ellipsis() {
         "truncated string must be within limit"
     );
 }
+
+#[test]
+fn scout_exec_markdown_does_not_claim_unknown_exit_as_success() {
+    let result = crate::formatters::scout::render_scout_exec_markdown(
+        &json!({"host":"fixture","command":"fixture","exit_code":null,"stderr":"stopped","stdout":""}),
+    );
+    assert!(result.contains("Exit: unknown"));
+    assert!(!result.starts_with('✓'));
+    assert!(result.contains("stopped"));
+}

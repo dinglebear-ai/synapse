@@ -6,7 +6,70 @@ updated: 2026-08-01
 
 # synapse MCP Schema Contract
 
-`synapse` exposes two MCP tools: `flux` and `scout`.
+Each operation has a typed MCP tool. The legacy routers remain callable but are not listed.
+
+## Advertised tools
+
+- `flux_docker_info`
+- `flux_docker_df`
+- `flux_docker_images`
+- `flux_docker_networks`
+- `flux_docker_volumes`
+- `flux_docker_pull`
+- `flux_docker_build`
+- `flux_docker_rmi`
+- `flux_docker_prune`
+- `flux_container_list`
+- `flux_container_inspect`
+- `flux_container_logs`
+- `flux_container_stats`
+- `flux_container_top`
+- `flux_container_search`
+- `flux_container_start`
+- `flux_container_stop`
+- `flux_container_restart`
+- `flux_container_pause`
+- `flux_container_resume`
+- `flux_container_pull`
+- `flux_container_recreate`
+- `flux_container_exec`
+- `flux_host_status`
+- `flux_host_info`
+- `flux_host_uptime`
+- `flux_host_resources`
+- `flux_host_services`
+- `flux_host_network`
+- `flux_host_mounts`
+- `flux_host_ports`
+- `flux_host_doctor`
+- `flux_compose_list`
+- `flux_compose_status`
+- `flux_compose_up`
+- `flux_compose_down`
+- `flux_compose_restart`
+- `flux_compose_recreate`
+- `flux_compose_logs`
+- `flux_compose_build`
+- `flux_compose_pull`
+- `flux_compose_refresh`
+- `scout_nodes`
+- `scout_peek`
+- `scout_find`
+- `scout_ps`
+- `scout_df`
+- `scout_delta`
+- `scout_exec`
+- `scout_emit`
+- `scout_beam`
+- `scout_zfs_pools`
+- `scout_zfs_datasets`
+- `scout_zfs_snapshots`
+- `scout_logs_syslog`
+- `scout_logs_journal`
+- `scout_logs_dmesg`
+- `scout_logs_auth`
+- `flux_help`
+- `scout_help`
 
 Run:
 
@@ -15,7 +78,7 @@ python3 scripts/check-schema-docs.py --write
 python3 scripts/check-schema-docs.py --check
 ```
 
-## Tool
+## Compatibility routers
 
 | Tool | Dispatch parameter | Purpose |
 |---|---|---|
@@ -47,8 +110,8 @@ python3 scripts/check-schema-docs.py --check
 ## Drift Rules
 
 - `OPERATION_SPECS` in `src/actions/operations.rs` is the canonical operation, scope, transport, destructiveness, and required-parameter list.
-- `src/mcp/schemas.rs` must expose exactly the `flux` and `scout` tool schemas.
-- Both MCP tool schemas must reject unknown top-level parameters.
+- `src/mcp/schemas.rs` defines the compatibility `flux` and `scout` tool schemas.
+- All MCP tool schemas must reject unknown top-level parameters.
 - `help` is intentionally public and must have no required scope.
 - `README.md`, `docs/API.md`, and `plugins/synapse/skills/synapse/SKILL.md` must mention every shipped action.
 - `src/mcp/resources.rs` owns stable resources and must keep `synapse://schema/flux` and `synapse://schema/scout` wired to `tool_definitions()`.
@@ -65,10 +128,10 @@ python3 scripts/check-schema-docs.py --check
 
 | Prompt | Source | Contract |
 |---|---|---|
-| `quick_start` | `src/mcp/prompts.rs` | Guides a client to call `scout` `nodes` and `flux` `host`. |
+| `quick_start` | `src/mcp/prompts.rs` | Guides a client to call `scout_nodes` and `flux_host_status`. |
 
 ## Input Validation
 
-- `action` is always required.
+- Only legacy routers accept `action` and `subaction`. Named tools reject both.
 - Unknown top-level parameters are rejected by the schema.
 - Destructive operations require `synapse:write` and a service-layer confirmation gate.

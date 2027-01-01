@@ -7,7 +7,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const test = require("node:test");
 
-const { requireHttps, sha256, validateArchive, verifyChecksum } = require("../scripts/install");
+const { requireHttps, sha256, validateArchive, verifyChecksum, publishBinary } = require("../scripts/install");
 
 test("installer refuses plaintext and downgrade URLs", () => {
   assert.throws(() => requireHttps("http://example.test/synapse.tar.gz"), /non-HTTPS/);
@@ -40,6 +40,28 @@ test("archive validation rejects extra and traversal entries", () => {
     execFileSync("tar", ["-czf", bad, "synapse", "extra"], { cwd: dir });
     assert.doesNotThrow(() => validateArchive(good));
     assert.throws(() => validateArchive(bad), /exactly one regular file/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("publishes from a different staging directory only after version smoke", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "synapse-publish-test-"));
+  try {
+    const extract = path.join(dir, "extract");
+    const install = path.join(dir, "install");
+    fs.mkdirSync(extract);
+    fs.mkdirSync(install);
+    const candidate = path.join(extract, "synapse");
+    const destination = path.join(install, "synapse");
+    fs.writeFileSync(destination, "previous");
+    fs.writeFileSync(candidate, "#!/bin/sh\necho synapse 0.0.0\n");
+    assert.throws(() => publishBinary(candidate, destination, "v1.2.3"), /version verification failed/);
+    assert.equal(fs.readFileSync(destination, "utf8"), "previous");
+    fs.writeFileSync(candidate, "#!/bin/sh\necho synapse 1.2.3\n");
+    publishBinary(candidate, destination, "v1.2.3");
+    assert.equal(fs.readFileSync(destination, "utf8"), fs.readFileSync(candidate, "utf8"));
+    assert.deepEqual(fs.readdirSync(install), ["synapse"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
