@@ -61,6 +61,7 @@ impl FluxService {
             project_name,
             host.name
         );
+        self.compose.verify_scan_name(host, project).await?;
         Ok(project.config_files.clone())
     }
 

@@ -23,8 +23,8 @@
 //!   B2's bollard wiring without sacrificing local Compose support.
 //! - **60s TTL cache, per host**, keyed by complete host topology identity.
 //!   `refresh(host)` invalidates one host; `refresh(None)` invalidates all.
-//! - **Project name** comes from the compose file's top-level `name:` field,
-//!   else the parent directory name (matches `docker compose` behavior).
+//! - **Project name** is resolved by the target's own Compose CLI, including `name:` field,
+//!   interpolation and environment precedence (matches `docker compose` behavior).
 //! - **Search-path validation** is string-only (absolute, no `..`, safe chars).
 //!   It deliberately does NOT use [`crate::synapse::validate_safe_path`], whose
 //!   `symlink_metadata` check runs against the *local* FS and is meaningless
@@ -66,33 +66,48 @@ pub const MAX_SCAN_DEPTH: u32 = 3;
 /// Default discovery cache TTL (matches synapse-mcp's 60s).
 pub const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(60);
 
-/// Fixed, argv-only batch parser used to resolve every discovered compose name
-/// in one host round trip. It reads at most 64 KiB from each file.
-const COMPOSE_NAME_BATCH_SCRIPT: &str = r#"import json, sys
-results = {}
-for path in sys.argv[1:]:
-    name = None
+/// Resolve Compose names using the target's own Compose interpolation and
+/// environment precedence. Only project names leave the remote helper, never
+/// the rendered configuration. Bound each child and the complete batch.
+const COMPOSE_NAME_BATCH_SCRIPT: &str = r#"import json, os, selectors, subprocess, sys, time
+def project_name(path, batch_deadline):
+    deadline = min(batch_deadline, time.monotonic() + 5)
+    if deadline <= time.monotonic():
+        return None
     try:
-        with open(path, 'r', encoding='utf-8', errors='replace') as handle:
-            content = handle.read(65537)
-        for line in content.splitlines():
-            if line[:1].isspace() or not line.startswith('name:'):
-                continue
-            value = line[5:].strip()
-            if value[:1] in ('"', "'"):
-                quote = value[0]
-                end = value.find(quote, 1)
-                value = value[1:end] if end >= 0 else value[1:]
-            else:
-                value = value.split('#', 1)[0].strip()
-            name = value or None
-            break
-        if name is None and len(content) > 65536:
-            raise ValueError("compose name not resolved within bounded input")
+        child = subprocess.Popen(
+            ["docker", "compose", "-f", path, "config", "--format", "json",
+             "--no-env-resolution", "--no-path-resolution", "--no-consistency"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
-        raise
-    if name is not None:
-        results[path] = name
+        return None
+    try:
+        data = bytearray()
+        with selectors.DefaultSelector() as selector:
+            selector.register(child.stdout, selectors.EVENT_READ)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    return None
+                chunk = os.read(child.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                data.extend(chunk)
+                if len(data) > 1048576:
+                    return None
+        if child.wait(timeout=max(0, deadline - time.monotonic())) != 0:
+            return None
+        name = json.loads(data).get("name")
+        return name if isinstance(name, str) and name else None
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return None
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+        child.stdout.close()
+end = time.monotonic() + 20
+results = {path: project_name(path, end) for path in sys.argv[1:]}
 print(json.dumps(results, separators=(',', ':')))
 "#;
 
@@ -380,26 +395,30 @@ impl ComposeDiscovery {
         let (files, complete) = self.find_compose_files(host, &search_paths).await?;
 
         let names = self.read_compose_names(host, &files).await?;
-        Ok((
-            files
-                .into_iter()
-                .filter_map(|file| {
-                    let name = names
-                        .get(&file)
-                        .and_then(|name| name.clone())
-                        .map(|name| normalize_project_name(&name))
-                        .unwrap_or_else(|| project_name_from_path(&file));
-                    (!name.is_empty()).then(|| ComposeProject {
-                        name,
-                        config_files: vec![file],
-                        status: String::new(),
-                        service_count: 0,
-                        discovered_from: DiscoveredFrom::Scan,
-                    })
-                })
-                .collect(),
-            complete,
-        ))
+        let mut resolved = Vec::new();
+        let mut complete = complete;
+        for file in files {
+            let Some(name) = names.get(&file).and_then(Option::as_ref) else {
+                complete = false;
+                continue;
+            };
+            let name = normalize_project_name(name);
+            if name.is_empty() {
+                complete = false;
+                continue;
+            }
+            resolved.push(ComposeProject {
+                name,
+                config_files: vec![file],
+                status: String::new(),
+                service_count: 0,
+                discovered_from: DiscoveredFrom::Scan,
+            });
+        }
+        if !complete {
+            tracing::warn!(host = %host.name, "compose scan could not resolve every project; not caching partial inventory");
+        }
+        Ok((resolved, complete))
     }
 
     /// Build and run the `find` command, returning compose file paths.
@@ -440,7 +459,32 @@ impl ComposeDiscovery {
         Ok((parse_find_output(&output.stdout), complete))
     }
 
-    /// Resolve all explicit top-level compose names in one remote process.
+    /// Recheck the effective name of a scan-only project before an operation.
+    /// Active Docker records already carry the authoritative project identity.
+    pub(crate) async fn verify_scan_name(
+        &self,
+        host: &HostConfig,
+        project: &ComposeProject,
+    ) -> Result<()> {
+        if project.discovered_from == DiscoveredFrom::DockerLs {
+            return Ok(());
+        }
+        let Some(file) = project.config_files.first() else {
+            bail!("compose project has no config file");
+        };
+        let names = self.read_compose_names(host, &project.config_files).await?;
+        let effective = names
+            .get(file)
+            .and_then(Option::as_ref)
+            .map(|name| normalize_project_name(name));
+        anyhow::ensure!(
+            effective.as_deref() == Some(project.name.as_str()),
+            "compose project identity changed or cannot be resolved; refresh compose discovery before retrying"
+        );
+        Ok(())
+    }
+
+    /// Resolve effective compose names in one remote process.
     async fn read_compose_names(
         &self,
         host: &HostConfig,

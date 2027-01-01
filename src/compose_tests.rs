@@ -84,9 +84,17 @@ impl SshExecutor for MockExec {
                 (self.ls_stdout.clone(), Some(0))
             }
             "python3" => {
-                let names: std::collections::HashMap<&str, &str> = args[2..]
+                let names: std::collections::HashMap<&str, String> = args[2..]
                     .iter()
-                    .filter_map(|path| self.names.get(*path).map(|name| (*path, name.as_str())))
+                    .map(|path| {
+                        (
+                            *path,
+                            self.names
+                                .get(*path)
+                                .cloned()
+                                .unwrap_or_else(|| project_name_from_path(path)),
+                        )
+                    })
                     .collect();
                 (
                     serde_json::to_string(&names).unwrap(),
@@ -149,28 +157,39 @@ fn project_name_from_path_uses_parent_dir() {
     assert_eq!(project_name_from_path("/compose/--_x/compose.yml"), "x");
 }
 
-#[tokio::test]
-async fn embedded_compose_name_parser_runs_in_real_python() {
+#[test]
+fn embedded_compose_name_parser_runs_in_real_python() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("compose.yml");
-    std::fs::write(&file, "name: \"explicit-project\"\nservices: {}\n").unwrap();
-    let path = file.to_str().unwrap();
-
-    let output = crate::runtime_budget::run_local_command(
-        "python3",
-        &["-c", COMPOSE_NAME_BATCH_SCRIPT, path],
-        None,
+    std::fs::write(&file, "name: ${STACK_NAME:-production}\nservices: {}\n").unwrap();
+    let docker = dir.path().join("docker");
+    std::fs::write(
+        &docker,
+        r#"#!/bin/sh
+cat <<'JSON'
+{"name":"production","services":{"fixture":{"environment":{"REDACT_ME":"test-only"}}}}
+JSON
+"#,
     )
-    .await
     .unwrap();
-    assert!(output.success(), "python stderr: {}", output.stderr);
-
-    let names: std::collections::HashMap<String, String> =
-        serde_json::from_str(&output.stdout).unwrap();
-    assert_eq!(
-        names.get(path).map(String::as_str),
-        Some("explicit-project")
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = file.to_str().unwrap();
+    let paths = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap_or_default()
     );
+    let output = std::process::Command::new("python3")
+        .env("PATH", paths)
+        .args(["-c", COMPOSE_NAME_BATCH_SCRIPT, path])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let names: std::collections::HashMap<String, String> =
+        serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(names.get(path).map(String::as_str), Some("production"));
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("test-only"));
 }
 
 #[test]
@@ -523,4 +542,23 @@ async fn scan_reports_normalized_name_and_refuses_ambiguous_config_paths() {
         projects[1].primary_config_file(),
         Some("/compose/Other.Stack/compose.yml")
     );
+}
+
+#[tokio::test]
+async fn scan_identity_change_is_rejected_before_an_operation() {
+    let path = "/compose/fixture/compose.yml";
+    let mock = Arc::new(MockExec::new().with_name(path, "changed"));
+    let discovery = ComposeDiscovery::new(mock);
+    let project = ComposeProject {
+        name: "production".to_owned(),
+        config_files: vec![path.to_owned()],
+        status: String::new(),
+        service_count: 0,
+        discovered_from: DiscoveredFrom::Scan,
+    };
+    let error = discovery
+        .verify_scan_name(&host_with_paths(&["/compose"]), &project)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("identity changed"));
 }

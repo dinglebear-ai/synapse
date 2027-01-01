@@ -432,7 +432,7 @@ jobs:
           fixture="$RUNNER_TEMP/synapse-compose/smoke"
           mkdir -p "$fixture"
           cat >"$fixture/compose.yml" <<'EOF'
-          name: synapse-ci-smoke
+          name: ${SYNAPSE_FIXTURE_PROJECT:-synapse-ci-smoke}
           services:
             noop:
               image: busybox:1.36
