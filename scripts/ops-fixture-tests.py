@@ -246,6 +246,18 @@ file.write_text(json.dumps(data))
         self.assertFalse(state["draft"])
         self.assertEqual(len(state["assets"]), 4)
 
+    def test_registry_publication_depends_on_exact_verified_release_and_npm(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        registry = workflow.split("\n  registry:", 1)[1]
+        self.assertIn("needs: [release-meta, publish-release, npm]", registry)
+        self.assertIn("checkout-ref: ${{ needs.release-meta.outputs.tag_sha }}", registry)
+        self.assertIn("expected-version: ${{ needs.release-meta.outputs.tag_name }}", registry)
+        self.assertIn("permissions:\n      contents: read", registry)
+        self.assertIn("MCP_PRIVATE_KEY:", registry)
+        manual = (ROOT / ".github/workflows/mcp-registry.yml").read_text()
+        self.assertIn("workflow_dispatch:", manual)
+        self.assertNotIn("types: [published]", manual)
+
 
 if __name__ == "__main__":
     unittest.main()

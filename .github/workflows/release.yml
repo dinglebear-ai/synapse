@@ -285,3 +285,17 @@ jobs:
             sleep 5
           done
           npm_config_cache="$cache" npx -y "@dinglebear/synapse@${{ steps.npm-version.outputs.version }}" --version
+
+  registry:
+    name: Publish exact release to MCP Registry
+    needs: [release-meta, publish-release, npm]
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/mcp-registry-publish.yml@befa67c7b7f976235bf3fbced6ede93293a7f405
+    with:
+      checkout-ref: ${{ needs.release-meta.outputs.tag_sha }}
+      expected-version: ${{ needs.release-meta.outputs.tag_name }}
+      manifest-path: server.json
+      version-prefix: v
+    secrets:
+      MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
