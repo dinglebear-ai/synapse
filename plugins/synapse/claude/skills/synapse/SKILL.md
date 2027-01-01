@@ -103,6 +103,7 @@ package or the live MCP help topics (`flux(action="help")`,
 - **Destructive ops need confirmation** via the MCP elicitation gate; declining
   returns an error without performing any IO. `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`
   defaults to false. If enabled on a non-loopback bind, startup refuses to run.
+  `SYNAPSE_MCP_YOLO` is an alias of that existing setting, not an additional permission. Conflicting values are rejected.
 - **Responses are token-budgeted** — very long log tails or large directory
   trees may be truncated. Use `lines`/`limit`/`depth` params to control size.
 
