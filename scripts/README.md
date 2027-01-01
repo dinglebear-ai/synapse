@@ -237,18 +237,17 @@ The MCP spec and registry packs ignore huge SVG/Excalidraw diagrams to keep text
 ### `repair.sh`
 
 ```bash
-# For an active systemd unit, use the unit's actual readiness endpoint.
+# Set this to the actual running deployment's readiness endpoint.
 SYNAPSE_REPAIR_READY_URL=http://127.0.0.1:40080/ready bash scripts/repair.sh
-# For an active Compose deployment:
-just repair
 ```
 
-For systemd, set `SYNAPSE_REPAIR_READY_URL` to the exact running unit's
-`/ready` URL (the example uses the default port). Its environment file may
-configure a different port than your shell. The script checks readiness before
-building and again before replacing the binary; it refuses to repair if the
-endpoint is missing or unhealthy. Candidate and rollback readiness use the same
-explicit URL.
+For systemd or Compose, set `SYNAPSE_REPAIR_READY_URL` to the exact running
+service's `/ready` URL (the example uses the default port). A unit
+EnvironmentFile or Compose .env may configure a different port than your shell.
+The script checks readiness before building and again before activation; it
+refuses to repair if the endpoint is missing or unhealthy. Candidate and rollback
+readiness use the same explicit URL. If Compose loses readiness during the build,
+the original image tag is restored and the container is not recreated.
 
 Repairs exactly one active systemd or Compose deployment. It keeps the old service running during the build, saves the prior binary or image, activates the candidate, and verifies `/ready` before declaring success. Failed activation attempts restore the saved artifact and verify readiness; simultaneous or ambiguous active deployments are rejected. Use only for an explicitly approved service repair.
 

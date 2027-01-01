@@ -187,13 +187,25 @@ if [[ "$READY_FAILS" == 1 ]] && grep -q 1.2.3 "$DEST"; then exit 1; fi
         self.assertNotIn("restart", self.log.read_text())
         self.assertIn("1.0.0", self.dest.read_text())
 
-    def docker_mocks(self, activation_fails=False, build_fails=False):
+    def docker_mocks(self, activation_fails=False, build_fails=False,
+                     ready_fails=False, ready_lost_after_build=False,
+                     endpoint="http://127.0.0.1:49234/ready"):
         (self.root / "docker-compose.yml").touch()
         self.env["BUILD_FAILS"] = str(int(build_fails))
         self.env["ACTIVATION_FAILS"] = str(int(activation_fails))
         self.env["STATE"] = str(self.root / "state")
+        self.env["FIXTURE_READY_URL"] = endpoint
+        self.env["SYNAPSE_REPAIR_READY_URL"] = endpoint
+        self.env["SYNAPSE_MCP_HOST_PORT"] = "40080"
+        self.env["READY_FAILS"] = str(int(ready_fails))
+        self.env["READY_LOST_AFTER_BUILD"] = str(int(ready_lost_after_build))
         executable(self.bin / "systemctl", "exit 1")
-        executable(self.bin / "curl", "exit 0")
+        executable(self.bin / "curl", """
+echo "probe $*" >> "$CALLS"
+[[ "${!#}" == "$FIXTURE_READY_URL" ]] || exit 1
+if [[ "$READY_LOST_AFTER_BUILD" == 1 ]] && grep -q "compose build" "$CALLS"; then exit 1; fi
+if [[ "$READY_FAILS" == 1 ]] && [[ "$(grep -c "compose up" "$CALLS" || true)" == 1 ]]; then exit 1; fi
+""")
         executable(self.bin / "sleep", "exit 0")
         executable(self.bin / "docker", '''
 echo "docker $*" >> "$CALLS"
@@ -225,6 +237,38 @@ esac
         self.assertEqual(self.log.read_text().count("docker compose up"), 2)
         self.assertIn("docker image tag sha256:fixture-before synapse:dev", self.log.read_text())
 
+
+    def test_compose_repair_probes_custom_endpoint_and_rollback(self):
+        self.docker_mocks(ready_fails=True)
+        result = self.run_script("scripts/repair.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("previous image restored", result.stderr)
+        calls = self.log.read_text().splitlines()
+        probes = [line for line in calls if line.startswith("probe ")]
+        self.assertTrue(probes)
+        self.assertTrue(all(line.endswith("http://127.0.0.1:49234/ready") for line in probes))
+        self.assertLess(calls.index(probes[0]), next(i for i, line in enumerate(calls) if "compose build" in line))
+        self.assertEqual(sum("docker compose up" in line for line in calls), 2)
+
+    def test_compose_missing_or_wrong_endpoint_never_builds_or_recreates(self):
+        for url in ("", "http://127.0.0.1:40080/ready"):
+            with self.subTest(url=url):
+                self.log.write_text("")
+                self.docker_mocks()
+                self.env["SYNAPSE_REPAIR_READY_URL"] = url
+                result = self.run_script("scripts/repair.sh")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("compose build", self.log.read_text())
+                self.assertNotIn("compose up", self.log.read_text())
+                self.assertNotIn("image tag", self.log.read_text())
+
+    def test_compose_readiness_lost_during_build_restores_tag_without_recreate(self):
+        self.docker_mocks(ready_lost_after_build=True)
+        result = self.run_script("scripts/repair.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing to activate", result.stderr)
+        self.assertNotIn("compose up", self.log.read_text())
+        self.assertIn("docker image tag sha256:fixture-before synapse:dev", self.log.read_text())
 
     def stage_release(self, complete=True, draft=True, initial_assets=None):
         state = self.root / "release.json"

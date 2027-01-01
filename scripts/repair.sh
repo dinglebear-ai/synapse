@@ -28,16 +28,27 @@ if [[ "$container" == *$'\n'* ]]; then
   fail "Multiple running Compose containers; repair requires one service instance."
 fi
 
+# Both service managers can load configuration independent of this shell.
+# An explicitly supplied endpoint must stay unchanged throughout repair.
+ready_url="${SYNAPSE_REPAIR_READY_URL:-}"
+probe_ready() {
+  curl --fail --silent --show-error --connect-timeout 1 --max-time 2 -- "$ready_url" >/dev/null 2>&1
+}
 wait_ready() {
-  local port="$1" url="${SYNAPSE_REPAIR_READY_URL:-http://127.0.0.1:$1/ready}"
   for _attempt in {1..15}; do
-    if curl --fail --silent --show-error --connect-timeout 1 --max-time 2 "$url" >/dev/null 2>&1; then
-      return 0
-    fi
+    if probe_ready; then return 0; fi
     sleep 2
   done
-  echo "Readiness did not pass on configured port $port" >&2
+  echo "Readiness did not pass at the explicit service endpoint" >&2
   return 1
+}
+require_ready_endpoint() {
+  local manager="$1"
+  command -v curl >/dev/null || fail "curl is required to verify readiness"
+  [[ "$ready_url" == http://* || "$ready_url" == https://* ]] ||
+    fail "Set SYNAPSE_REPAIR_READY_URL to the active $manager's exact /ready URL before repairing."
+  probe_ready ||
+    fail "The explicit readiness endpoint is not healthy for the running $manager; no repair attempted."
 }
 
 if [[ "$systemd_active" == true ]]; then
@@ -46,25 +57,7 @@ if [[ "$systemd_active" == true ]]; then
   [[ "$exec_start" == *"path=$DEST ;"* ]] ||
     fail "Unit does not directly launch $DEST; repair its configured executable explicitly."
   [[ -f "$DEST" && ! -L "$DEST" ]] || fail "No regular previous binary at $DEST; refusing an unrollbackable replacement."
-  command -v curl >/dev/null || fail "curl is required to verify readiness"
-  # A unit can load EnvironmentFile entries or command-line settings that
-  # differ from the shell running this repair. Never guess the active port.
-  ready_url="${SYNAPSE_REPAIR_READY_URL:-}"
-  [[ "$ready_url" == http://* || "$ready_url" == https://* ]] ||
-    fail "Set SYNAPSE_REPAIR_READY_URL to the active unit's exact /ready URL before repairing."
-  probe_systemd_ready() {
-    curl --fail --silent --show-error --connect-timeout 1 --max-time 2 -- "$ready_url" >/dev/null 2>&1
-  }
-  wait_systemd_ready() {
-    for _attempt in {1..15}; do
-      if probe_systemd_ready; then return 0; fi
-      sleep 2
-    done
-    echo "Readiness did not pass at the explicit unit endpoint" >&2
-    return 1
-  }
-  probe_systemd_ready ||
-    fail "The explicit readiness endpoint is not healthy for the running unit; no repair attempted."
+  require_ready_endpoint unit
 
   echo "==> Building candidate without stopping $UNIT"
   cargo build --release --locked
@@ -72,7 +65,7 @@ if [[ "$systemd_active" == true ]]; then
   stage="$(mktemp "$BIN_DIR/.$BINARY.new.XXXXXX")"
   install -m 755 "target/release/$BINARY" "$stage"
   "$stage" --version
-  probe_systemd_ready ||
+  probe_ready ||
     fail "The running unit is no longer ready; refusing to replace its binary."
   previous="$(mktemp "$BIN_DIR/.$BINARY.rollback.XXXXXX")"
   cp -p -- "$DEST" "$previous"
@@ -86,21 +79,21 @@ if [[ "$systemd_active" == true ]]; then
       echo "Rollback write failed; backup remains at $previous" >&2
       return 1
     fi
-    systemctl --user restart "$UNIT" && wait_systemd_ready
+    systemctl --user restart "$UNIT" && wait_ready
   }
 
   echo "==> Replacing and restarting $UNIT"
   # The running process keeps its old inode until restart. If stop/start or
   # readiness fails, explicitly reinstall the saved artifact and restart it.
   if ! mv -f -- "$stage" "$DEST" || ! systemctl --user restart "$UNIT" ||
-     ! wait_systemd_ready; then
+     ! wait_ready; then
     rollback || fail "Repair and rollback failed; previous binary retained at $previous"
     fail "Repair failed; previous binary restored and readiness verified."
   fi
   echo "==> Ready. Previous binary: $previous"
 
 elif [[ -n "$container" ]]; then
-  command -v curl >/dev/null || fail "curl is required to verify readiness"
+  require_ready_endpoint "Compose service"
   previous_id="$(docker inspect --format '{{.Image}}' "$container")"
   previous_ref="$(docker inspect --format '{{.Config.Image}}' "$container")"
   compose_ref="$(docker compose config --images "$SERVICE")"
@@ -117,14 +110,22 @@ elif [[ -n "$container" ]]; then
     fail "Build failed; running container unchanged."
   fi
 
+  # A successful build may have changed the mutable image tag. If readiness
+  # was lost during the build, restore the previous tag without recreating.
+  if ! probe_ready; then
+    docker image tag "$previous_id" "$previous_ref" ||
+      fail "Readiness lost and original tag could not be restored; running container and $backup_tag retained."
+    fail "The running Compose service is no longer ready; refusing to activate candidate."
+  fi
+
   # Compose keeps the original project/config, dependencies and volume mappings.
   echo "==> Activating Compose candidate"
   if ! docker compose up -d --no-build --pull never --force-recreate --wait --wait-timeout 60 "$SERVICE" ||
-     ! wait_ready "${SYNAPSE_MCP_HOST_PORT:-40080}"; then
+     ! wait_ready; then
     echo "==> Candidate failed; restoring $backup_tag" >&2
     if ! docker image tag "$previous_id" "$previous_ref" ||
        ! docker compose up -d --no-build --pull never --force-recreate --wait --wait-timeout 60 "$SERVICE" ||
-       ! wait_ready "${SYNAPSE_MCP_HOST_PORT:-40080}"; then
+       ! wait_ready; then
       fail "Repair and rollback failed; original image retained as $backup_tag"
     fi
     fail "Repair failed; previous image restored and readiness verified."
