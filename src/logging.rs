@@ -254,13 +254,13 @@ impl Write for RotatingLogWriter {
             .lock()
             .map_err(|_| std::io::Error::other("log lock poisoned"))?;
         ensure_log_open(&mut state)?;
-        if state.size.saturating_add(buf.len() as u64) > LOG_FILE_MAX_BYTES {
-            if let Err(error) = rotate_log(&mut state) {
-                eprintln!("WARN  log rotation failed: {error}");
-                // Best effort recovery; never panic on an absent writer.
-                let _ = ensure_log_open(&mut state);
-                return Err(error);
-            }
+        if state.size.saturating_add(buf.len() as u64) > LOG_FILE_MAX_BYTES
+            && let Err(error) = rotate_log(&mut state)
+        {
+            eprintln!("WARN  log rotation failed: {error}");
+            // Best effort recovery; never panic on an absent writer.
+            let _ = ensure_log_open(&mut state);
+            return Err(error);
         }
         let written = state
             .file
