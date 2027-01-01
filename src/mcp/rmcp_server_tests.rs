@@ -13,6 +13,44 @@ use super::{
     tool_result_from_json,
 };
 
+#[test]
+fn initialize_metadata_matches_registry_and_describes_operator_workflow() {
+    let metadata = super::server_config("custom-synapse");
+    let registry: serde_json::Value =
+        serde_json::from_str(include_str!("../../server.json")).unwrap();
+    let wire = serde_json::to_value(metadata).unwrap();
+
+    assert_eq!(wire["serverInfo"]["name"], "custom-synapse");
+    assert_eq!(wire["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(wire["serverInfo"]["title"], registry["title"]);
+    assert_eq!(wire["serverInfo"]["description"], registry["description"]);
+    for capability in ["tools", "resources", "prompts"] {
+        assert!(wire["capabilities"][capability].is_object());
+    }
+
+    let instructions = wire["instructions"].as_str().unwrap();
+    let tools = rmcp_tool_definitions();
+    for tool in ["scout_nodes", "flux_help", "scout_help"] {
+        assert!(tools.iter().any(|candidate| candidate.name == tool));
+        assert!(instructions.contains(tool));
+    }
+    for guidance in [
+        "omit action and subaction",
+        "explicit authorization",
+        "confirmation prompts",
+        "static bearer tokens are read-only",
+        "synapse:write",
+        "configured file roots",
+        "allowlisted commands",
+        "Keep credentials out of tool arguments",
+    ] {
+        assert!(
+            instructions.contains(guidance),
+            "missing instruction: {guidance}"
+        );
+    }
+}
+
 fn scopes(s: &[&str]) -> Vec<String> {
     s.iter().map(|x| x.to_string()).collect()
 }

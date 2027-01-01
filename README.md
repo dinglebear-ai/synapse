@@ -199,6 +199,19 @@ first; `plugins/README.md` maps each plugin option to its variable. Re-run
 
 ## MCP Tool Reference
 
+The MCP initialize response identifies the server as **Synapse**: inspect and
+manage configured hosts, Docker, Compose, logs, ZFS and files over MCP and CLI.
+The configured server name and runtime version remain unchanged. Its
+instructions direct clients to `scout_nodes` for host discovery, the exact
+per-operation tool schema, `flux_help`/`scout_help` and the
+`synapse://hosts`/`synapse://compose/projects` resources for context. They
+recommend read-only inspection before changes, explicit authorization and
+confirmation for writes and destructive operations, and respecting file roots,
+command allowlists, platform limits and authentication scopes; a denied
+operation should not be retried through another route. Mounted HTTP static
+tokens are read-only, OAuth write calls require `synapse:write`, and stdio or
+an isolated trusted gateway rely on their respective trust boundaries.
+
 Synapse exposes two operation families:
 
 - `flux`: Docker daemon, container, host, and Compose operations.
