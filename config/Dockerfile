@@ -60,27 +60,16 @@ WORKDIR /app
 # TEMPLATE: Add other system deps your crates need (e.g. libpq-dev for postgres).
 RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
 
-# ── Dependency caching layer ──────────────────────────────────────────────────
-# Copy only Cargo manifests first and build a stub binary. This lets Docker/
-# BuildKit cache the compiled dependencies as a separate layer — subsequent
-# builds that only change src/ skip this expensive step entirely.
+# ── Workspace manifests ──────────────────────────────────────────────────────
+# Preserve the exact workspace membership recorded in Cargo.lock. The xtask
+# placeholder is sufficient to resolve the lockfile; only Synapse is built.
 COPY Cargo.toml Cargo.lock ./
-# Preserve the exact workspace membership recorded in Cargo.lock. A tiny
-# xtask placeholder is sufficient to resolve the lockfile; it is not built.
 COPY xtask/Cargo.toml xtask/Cargo.toml
 RUN mkdir -p xtask/src && printf 'fn main() {}\n' > xtask/src/main.rs
 
-# TEMPLATE: Replace "example" cache IDs with your service name to avoid
-#           sharing cache with other projects on the same build host.
-RUN --mount=type=cache,id=synapse-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,id=synapse-cargo-git,target=/usr/local/cargo/git,sharing=locked \
-    --mount=type=cache,id=synapse-cargo-target,target=/app/target,sharing=locked \
-    mkdir src && echo "fn main() {}" > src/main.rs && touch src/lib.rs && cargo build --release --locked -p synapse && rm -rf src
-
 # ── Application build ─────────────────────────────────────────────────────────
-# Now copy the real source and build the actual binary.
-# The `touch src/main.rs` forces Cargo to re-link even when timestamps haven't
-# changed (Docker layer caching can confuse Cargo's incremental build detection).
+# Compile only actual source. BuildKit target/registry mounts retain compiled
+# dependencies without a stub library whose fingerprint could be reused.
 COPY src/ src/
 COPY docs/generated/openapi.json docs/generated/openapi.json
 # Embed the Next.js static export built in the web stage.
@@ -88,7 +77,7 @@ COPY --from=web /app/apps/web/out/ apps/web/out/
 RUN --mount=type=cache,id=synapse-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=synapse-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=synapse-cargo-target,target=/app/target,sharing=locked \
-    touch src/main.rs && cargo build --release --locked -p synapse && \
+    cargo build --release --locked -p synapse && \
     cp target/release/synapse /usr/local/bin/synapse
 
 # ── Stage 4: Runtime ──────────────────────────────────────────────────────────

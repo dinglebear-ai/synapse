@@ -11,11 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Native Apple Silicon release artifacts and Claude/Codex local MCP plugin packs.
+- Separate dashboard liveness, readiness, status freshness and request lifecycle indicators.
+- Required versioned action compatibility fixture and pre-release native macOS checks.
+
 ### Changed
 
-
+- Container list/search return a bounded inventory prefix, total observed matching count, and explicit truncated/returned metadata; partial host failures remain separate.
+- Compose discovery normalizes project names and retains the ordered config file set for existing projects. Ambiguous scan-only names no longer select an arbitrary config file.
+- Process results indicate transport truncation separately from requested row limits.
+- Refresh runtime and web dependencies; OAuth deployments require a stable token encryption key.
+- Keep previous installed binary/image during candidate build, verify readiness and restore it after failed repair.
+- Publish the complete checksummed native GitHub Release before npm and MCP Registry publication.
 - Relicense Dinglebear-owned original work under AGPL-3.0-only and document separate commercial licensing; third-party material retains its original terms.
-- Pin the shared Rust cache action to Kache 0.13.0 so hosted and self-hosted jobs use the same stabilized daemon protocol.
+- Pin the shared Rust cache action to matched Kache 2.6.1 client and engine, with the pinned credentialless fallback.
 - Add an explicit LAN-only production port binding while retaining the configurable primary bind address.
 
 ### Fixed

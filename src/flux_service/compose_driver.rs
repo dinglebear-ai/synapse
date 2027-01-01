@@ -42,6 +42,7 @@ impl FluxService {
         host: &crate::synapse::HostConfig,
         project_name: &str,
     ) -> Result<Vec<String>> {
+        let project_name = crate::compose::normalize_project_name(project_name);
         let projects = self.compose.list(host).await?;
         let project = projects
             .iter()
@@ -71,6 +72,8 @@ impl FluxService {
         service_filter: Option<&str>,
     ) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         let exec = self.exec_for_host(&h);
         compose_ops::status_on_host(
@@ -86,6 +89,8 @@ impl FluxService {
     /// Bring a compose project up (`docker compose up -d`). Not gated.
     pub async fn compose_up(&self, host_name: &str, project_name: &str) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         let exec = self.exec_for_host(&h);
         compose_ops::up_on_host(exec.as_ref(), &h.name, project_name, &config_file).await
@@ -105,6 +110,8 @@ impl FluxService {
         // Validate before resolving the host so the error is schema-level.
         compose_ops::validate_down_args(&args)?;
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         let detail = if args.remove_volumes {
             format!(
@@ -137,6 +144,8 @@ impl FluxService {
         confirmer: &dyn Confirmer,
     ) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         confirmer
             .require(
@@ -157,6 +166,8 @@ impl FluxService {
         confirmer: &dyn Confirmer,
     ) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         confirmer
             .require(
@@ -177,6 +188,8 @@ impl FluxService {
         opts: ComposeLogOptions,
     ) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         let exec = self.exec_for_host(&h);
         compose_ops::logs_on_host(exec.as_ref(), &h.name, project_name, &config_file, &opts).await
@@ -190,6 +203,8 @@ impl FluxService {
         service: Option<&str>,
     ) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         let exec = self.exec_for_host(&h);
         compose_ops::build_on_host(exec.as_ref(), &h.name, project_name, &config_file, service)
@@ -204,6 +219,8 @@ impl FluxService {
         service: Option<&str>,
     ) -> Result<Value> {
         let h = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
+        let canonical = crate::compose::normalize_project_name(project_name);
+        let project_name = canonical.as_str();
         let config_file = self.resolve_compose_project(&h, project_name).await?;
         let exec = self.exec_for_host(&h);
         compose_ops::pull_on_host(exec.as_ref(), &h.name, project_name, &config_file, service).await

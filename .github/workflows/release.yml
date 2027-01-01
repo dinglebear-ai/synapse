@@ -186,6 +186,20 @@ jobs:
           fi
           draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
           assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          if [[ "$draft" != true ]]; then
+            # Never mix a retained published archive with a newly generated checksum.
+            # Reject incomplete pairs before uploading anything.
+            for archive in synapse-x86_64.tar.gz synapse-macos-arm64.tar.gz; do
+              has_archive=false
+              has_checksum=false
+              if grep -Fxq "$archive" <<< "$assets"; then has_archive=true; fi
+              if grep -Fxq "$archive.sha256" <<< "$assets"; then has_checksum=true; fi
+              if [[ "$has_archive" != "$has_checksum" ]]; then
+                echo "::error::Published release has incomplete artifact/checksum pair: $archive"
+                exit 1
+              fi
+            done
+          fi
           for file in dist/release-assets/*; do
             name="$(basename "$file")"
             if [[ "$draft" == true ]]; then

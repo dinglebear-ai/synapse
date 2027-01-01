@@ -19,6 +19,24 @@ const SERVICE_HOME_DIRNAME: &str = ".synapse";
 mod env;
 
 pub use env::load_dotenv_environment;
+
+/// Recover only the persisted encryption key when setup uses a plugin-specific appdata path.
+pub(crate) fn persisted_token_encryption_key(
+    path: &std::path::Path,
+) -> anyhow::Result<Option<String>> {
+    let contents = match std::fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(env::parse_dotenv(&contents, path)?
+        .into_iter()
+        .rev()
+        .find_map(|(key, value)| {
+            (key == "SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY" && !value.is_empty()).then_some(value)
+        }))
+}
+
 use env::{
     apply_dotenv_file, config_search_dirs, dotenv_precedence_dirs, env_bool, env_list, env_opt_str,
     env_parse, env_str, parse_auth_mode_value,

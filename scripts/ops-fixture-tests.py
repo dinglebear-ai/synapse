@@ -188,9 +188,9 @@ esac
         self.assertIn("docker image tag sha256:fixture-before synapse:dev", self.log.read_text())
 
 
-    def stage_release(self, complete=True):
+    def stage_release(self, complete=True, draft=True, initial_assets=None):
         state = self.root / "release.json"
-        state.write_text(json.dumps({"draft": True, "assets": []}))
+        state.write_text(json.dumps({"draft": draft, "assets": initial_assets or []}))
         self.env.update({
             "GH_FIXTURE": str(state),
             "GITHUB_REPOSITORY": "fixture/synapse",
@@ -246,6 +246,17 @@ file.write_text(json.dumps(data))
         self.assertFalse(state["draft"])
         self.assertEqual(len(state["assets"]), 4)
 
+    def test_published_incomplete_archive_pair_is_rejected_without_upload(self):
+        for asset in ["synapse-x86_64.tar.gz", "synapse-x86_64.tar.gz.sha256"]:
+            result, state = self.stage_release(draft=False, initial_assets=[asset])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("incomplete artifact/checksum pair", result.stdout)
+            self.assertEqual(state["assets"], [asset])
+            self.assertFalse(state["draft"])
+            # Stage directories are normally fresh per invocation.
+            import shutil
+            shutil.rmtree(self.root / "dist")
+
     def test_registry_publication_depends_on_exact_verified_release_and_npm(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         registry = workflow.split("\n  registry:", 1)[1]
@@ -262,7 +273,9 @@ file.write_text(json.dumps(data))
         dockerfile = (ROOT / "config/Dockerfile").read_text()
         self.assertIn("COPY xtask/Cargo.toml xtask/Cargo.toml", dockerfile)
         self.assertIn("xtask/src/main.rs", dockerfile)
-        self.assertIn("touch src/lib.rs", dockerfile)
+        self.assertNotIn("touch src/lib.rs", dockerfile)
+        self.assertNotIn("mkdir src &&", dockerfile)
+        self.assertEqual(dockerfile.count("cargo build --release --locked -p synapse"), 1)
         self.assertNotIn("Strip xtask workspace member", dockerfile)
         self.assertIn("cargo build --release --locked -p synapse", dockerfile)
 

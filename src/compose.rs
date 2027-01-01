@@ -213,6 +213,17 @@ pub fn parse_service_count(status: &str) -> u32 {
     total
 }
 
+/// Match Compose's canonical project name normalization for discovered names:
+/// ASCII lowercase, remove characters outside [a-z0-9_-], strip leading _/-.
+pub fn normalize_project_name(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
+        .collect::<String>()
+        .trim_start_matches(['_', '-'])
+        .to_owned()
+}
+
 /// Extract the parent-directory name from a compose file path. Used as the
 /// project name when the file has no explicit top-level `name:` field.
 pub fn project_name_from_path(file_path: &str) -> String {
@@ -220,7 +231,7 @@ pub fn project_name_from_path(file_path: &str) -> String {
     if parts.len() < 2 {
         return String::new();
     }
-    parts[parts.len() - 2].to_string()
+    normalize_project_name(parts[parts.len() - 2])
 }
 
 /// The compose discovery engine: filesystem scan + `docker compose ls` lister +
@@ -376,6 +387,7 @@ impl ComposeDiscovery {
                     let name = names
                         .get(&file)
                         .and_then(|name| name.clone())
+                        .map(|name| normalize_project_name(&name))
                         .unwrap_or_else(|| project_name_from_path(&file));
                     (!name.is_empty()).then(|| ComposeProject {
                         name,
@@ -542,7 +554,19 @@ pub fn merge_projects(
 
     // Filesystem scan first (lower precedence).
     for p in scanned {
-        by_name.insert(p.name.clone(), p);
+        use std::collections::btree_map::Entry;
+        match by_name.entry(p.name.clone()) {
+            Entry::Vacant(entry) => {
+                entry.insert(p);
+            }
+            Entry::Occupied(mut entry) => {
+                if entry.get().config_files != p.config_files {
+                    // Multiple distinct files claim the same canonical project. The
+                    // active Docker record may resolve it; otherwise refuse operations.
+                    entry.get_mut().config_files.clear();
+                }
+            }
+        }
     }
 
     // docker-ls wins; backfill its config files from a prior scan entry.

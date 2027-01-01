@@ -138,6 +138,15 @@ fn project_name_from_path_uses_parent_dir() {
         "myapp"
     );
     assert_eq!(project_name_from_path("compose.yaml"), "");
+    assert_eq!(
+        project_name_from_path("/compose/MyApp/compose.yml"),
+        "myapp"
+    );
+    assert_eq!(
+        project_name_from_path("/compose/_My.App/compose.yml"),
+        "myapp"
+    );
+    assert_eq!(project_name_from_path("/compose/--_x/compose.yml"), "x");
 }
 
 #[tokio::test]
@@ -491,4 +500,27 @@ async fn partial_find_is_not_cached_as_complete_inventory() {
     assert_eq!(disco.list(&host).await.unwrap().len(), 1);
     assert_eq!(disco.list(&host).await.unwrap().len(), 1);
     assert_eq!(mock.find_calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn scan_reports_normalized_name_and_refuses_ambiguous_config_paths() {
+    let mock = Arc::new(MockExec::new().with_ls("").with_find(
+        "/compose/MyApp/compose.yml\n/compose/_My.App/compose.yml\n/compose/Other.Stack/compose.yml\n"
+    ));
+    let discovery = ComposeDiscovery::new(mock);
+    let projects = discovery
+        .list(&host_with_paths(&["/compose"]))
+        .await
+        .unwrap();
+    assert_eq!(projects.len(), 2);
+    assert_eq!(projects[0].name, "myapp");
+    assert!(
+        projects[0].config_files.is_empty(),
+        "ambiguous names must not select arbitrary paths"
+    );
+    assert_eq!(projects[1].name, "otherstack");
+    assert_eq!(
+        projects[1].primary_config_file(),
+        Some("/compose/Other.Stack/compose.yml")
+    );
 }

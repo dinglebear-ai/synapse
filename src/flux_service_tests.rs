@@ -704,3 +704,20 @@ fn dedupe_docker_hosts_keeps_hosts_when_daemon_discovery_fails_or_has_no_id() {
         ["first", "unknown", "failed"]
     );
 }
+
+#[tokio::test]
+async fn legacy_compose_name_resolves_to_canonical_discovery() {
+    let mock = Arc::new(MockComposeExec::with_scanned_project(
+        "My.App",
+        "/compose/My.App/compose.yml",
+    ));
+    let mut flux = flux_with_hosts(vec![compose_host("nashost")]);
+    flux.compose = Arc::new(ComposeDiscovery::new(mock));
+    let host = compose_host("nashost");
+    for name in ["My.App", "myapp"] {
+        assert_eq!(
+            flux.resolve_compose_project(&host, name).await.unwrap(),
+            vec!["/compose/My.App/compose.yml"]
+        );
+    }
+}

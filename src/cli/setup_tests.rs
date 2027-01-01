@@ -174,3 +174,42 @@ fn dotenv_values_reject_newlines() {
     let error = super::dotenv_assignment("SYNAPSE_MCP_TOKEN", "line\nbreak").unwrap_err();
     assert!(error.to_string().contains("newlines"));
 }
+
+#[test]
+fn setup_repair_preserves_existing_oauth_key_and_reports_missing_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let env_path = dir.path().join(".env");
+    let fixture_key = "01".repeat(32);
+    std::fs::write(
+        &env_path,
+        format!("SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY={fixture_key}\n"),
+    )
+    .unwrap();
+    let mut config = valid_config();
+    config.mcp.no_auth = false;
+    config.mcp.auth.mode = crate::config::AuthMode::OAuth;
+    config.mcp.auth.public_url = Some("https://fixture.example".into());
+    config.mcp.auth.google_client_id = Some("fixture-id".into());
+    config.mcp.auth.google_client_secret = Some("fixture-secret".into());
+    config.mcp.auth.admin_email = "fixture@example.test".into();
+    let report = with_plugin_data(dir.path(), || super::setup_repair(&config).unwrap());
+    assert!(report.ran_repair);
+    assert!(
+        !report
+            .blocking_failures
+            .iter()
+            .any(|failure| failure.code == "missing_oauth_encryption_key")
+    );
+    assert_eq!(
+        crate::config::persisted_token_encryption_key(&env_path).unwrap(),
+        Some(fixture_key)
+    );
+    let missing = tempfile::tempdir().unwrap();
+    let report = with_plugin_data(missing.path(), || super::setup_repair(&config).unwrap());
+    assert!(
+        report
+            .blocking_failures
+            .iter()
+            .any(|failure| failure.code == "missing_oauth_encryption_key")
+    );
+}

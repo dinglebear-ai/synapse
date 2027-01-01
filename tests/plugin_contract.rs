@@ -282,6 +282,7 @@ fn oauth_setup_command(data_dir: &std::path::Path) -> Command {
         .env("SYNAPSE_MCP_PUBLIC_URL", "https://mcp.synapse.test")
         .env("SYNAPSE_MCP_GOOGLE_CLIENT_ID", "test-client-id")
         .env("SYNAPSE_MCP_GOOGLE_CLIENT_SECRET", "test-client-secret")
+        .env("SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY", "01".repeat(32))
         .env("SYNAPSE_MCP_AUTH_ADMIN_EMAIL", "admin@synapse.test");
     cmd
 }
@@ -394,7 +395,7 @@ fn oauth_missing_admin_email_produces_blocking_failure() {
 // ── write_env OAuth branch (L28) ──────────────────────────────────────────────
 //
 // When `auth_mode = OAuth` with all OAuth fields set, `setup repair` must
-// write a .env that includes SYNAPSE_MCP_AUTH_MODE=oauth and all four OAuth
+// write a .env that includes SYNAPSE_MCP_AUTH_MODE=oauth and all required OAuth
 // credential lines.
 
 #[test]
@@ -433,6 +434,19 @@ fn setup_repair_oauth_writes_oauth_env_lines() {
     assert!(
         env_file.contains("SYNAPSE_MCP_AUTH_ADMIN_EMAIL=admin@synapse.test"),
         ".env should contain SYNAPSE_MCP_AUTH_ADMIN_EMAIL"
+    );
+    let expected = format!("SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY={}", "01".repeat(32));
+    assert!(env_file.contains(&expected));
+    let output = oauth_setup_command(&data_dir)
+        .env_remove("SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY")
+        .args(["setup", "repair"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(
+        fs::read_to_string(data_dir.join(".env"))
+            .unwrap()
+            .contains(&expected)
     );
     assert_env_file_mode(&data_dir.join(".env"));
 }
