@@ -23,7 +23,7 @@ last_reviewed: "2026-07-27"
 # Architecture
 
 Synapse is a Rust MCP + CLI server for local infrastructure workflows. It
-exposes two MCP tools:
+exposes two operation families:
 
 - `flux` for Docker, container, compose, and host status actions.
 - `scout` for SSH-backed node discovery, filesystem inspection, process/log/ZFS

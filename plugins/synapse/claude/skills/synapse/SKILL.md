@@ -7,7 +7,7 @@ description: "Use when the user needs to inspect or manage Synapse-managed Docke
 
 <!-- TIER 1: Quick-reference table and critical gotchas -->
 
-Two MCP tools: **`flux`** for Docker/host inspection, **`scout`** for SSH/local
+Two MCP tool families: **`flux_*`** for Docker/host inspection, **`scout_*`** for SSH/local
 host operations. Start with read-only inspection. Use write-scope or
 confirmation-gated actions only when explicitly requested or clearly necessary.
 
@@ -15,7 +15,9 @@ Use these tools rather than direct SSH or Docker API calls. Never use a fallback
 
 ## Quick Action Table
 
-| Tool | Action | Key Params | Use When |
+Join the family and action parts with underscores, for example `flux_container_list`. Pass only the listed parameters. Do not send action or subaction selectors.
+
+| Family | Action | Key Params | Use When |
 |---|---|---|---|
 | `flux` | `docker`, `info` | `host?` | Check Docker availability / host info |
 | `flux` | `docker`, `df` | `host?` | Check Docker disk usage |
@@ -79,8 +81,8 @@ Use these tools rather than direct SSH or Docker API calls. Never use a fallback
 | `scout` | `help` | `topic?`, `format?` | Scout documentation |
 
 For the full parameter table, use `references/action-reference.md` in this skill
-package or the live MCP help topics (`flux(action="help")`,
-`scout(action="help")`).
+package or the live MCP help topics (`flux_help()`,
+`scout_help()`).
 
 ## Critical Gotchas
 
@@ -140,81 +142,80 @@ Representative response keys:
 
 ## Common Workflows
 
-Use neutral tool-call examples in shared skill docs:
-`flux(action="...", subaction="...")` and `scout(action="...")`.
-Codex may expose these as `mcp__synapse__flux` and `mcp__synapse__scout`.
+Use the individual tools from `tools/list`. Codex may prefix the tool names,
+for example `mcp__synapse__flux_host_status` or `mcp__synapse__scout_nodes`.
 
 ### Investigate a host's Docker stack
 
 ```text
 # 1. Check connectivity
-flux(action="host", subaction="status", host="myhost")
+flux_host_status(host="myhost")
 
 # 2. List running containers
-flux(action="container", subaction="list", host="myhost", state="running")
+flux_container_list(host="myhost", state="running")
 
 # 3. Inspect a container
-flux(action="container", subaction="inspect", host="myhost", container_id="abc123")
+flux_container_inspect(host="myhost", container_id="abc123")
 
 # 4. Read recent logs
-flux(action="container", subaction="logs", host="myhost", container_id="abc123", lines=100, grep="ERROR")
+flux_container_logs(host="myhost", container_id="abc123", lines=100, grep="ERROR")
 
 # 5. Check overall disk usage
-flux(action="docker", subaction="df", host="myhost")
+flux_docker_df(host="myhost")
 ```
 
 ### Diagnose a failing Compose stack
 
 ```text
 # 1. List all compose projects
-flux(action="compose", subaction="list", host="myhost")
+flux_compose_list(host="myhost")
 
 # 2. Get project status
-flux(action="compose", subaction="status", host="myhost", project="mystack")
+flux_compose_status(host="myhost", project="mystack")
 
 # 3. Read logs
-flux(action="compose", subaction="logs", host="myhost", project="mystack", lines=200)
+flux_compose_logs(host="myhost", project="mystack", lines=200)
 
 # 4. Inspect resource pressure before mutating anything
-flux(action="host", subaction="resources", host="myhost")
+flux_host_resources(host="myhost")
 
 # 5. Only if explicitly approved: restart the stack
-flux(action="compose", subaction="restart", host="myhost", project="mystack")
+flux_compose_restart(host="myhost", project="mystack")
 ```
 
 ### Investigate a remote host via SSH
 
 ```text
 # 1. List all nodes
-scout(action="nodes")
+scout_nodes()
 
 # 2. Check processes
-scout(action="ps", host="myhost", sort="cpu", limit=20)
+scout_ps(host="myhost", sort="cpu", limit=20)
 
 # 3. Read a config file
-scout(action="peek", host="myhost", path="/etc/nginx/nginx.conf")
+scout_peek(host="myhost", path="/etc/nginx/nginx.conf")
 
 # 4. Read system logs
-scout(action="logs", subaction="journal", host="myhost", since="-30m", priority="err")
+scout_logs_journal(host="myhost", since="-30m", priority="err")
 ```
 
 ### Check ZFS pool health (Unraid / TrueNAS)
 
 ```text
-scout(action="zfs", subaction="pools", host="myhost")
-scout(action="zfs", subaction="datasets", host="myhost", pool="tank")
-scout(action="zfs", subaction="snapshots", host="myhost", dataset="tank/data")
+scout_zfs_pools(host="myhost")
+scout_zfs_datasets(host="myhost", pool="tank")
+scout_zfs_snapshots(host="myhost", dataset="tank/data")
 ```
 
 ## Fallback Tiers
 
 ### Tier 1: MCP tools
 
-Use MCP first whenever the `flux` and `scout` tools are available.
+Use MCP first whenever the `flux_*` and `scout_*` tools are available.
 
 ```text
-scout(action="nodes")
-flux(action="docker", subaction="info")
+scout_nodes()
+flux_docker_info()
 ```
 
 ### Tier 2: CLI binary
@@ -252,8 +253,8 @@ curl -sX POST "http://${SYNAPSE_MCP_HOST:-127.0.0.1}:${SYNAPSE_MCP_PORT:-40080}/
 Recovery commands:
 
 ```text
-flux(action="help")
-scout(action="help")
+flux_help()
+scout_help()
 ```
 
 ```bash

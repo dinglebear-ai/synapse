@@ -6,7 +6,7 @@ updated: 2026-07-30
 
 # synapse API
 
-`synapse` exposes two MCP tools (`flux` and `scout`) and equivalent CLI
+`synapse` exposes 60 typed MCP tools and equivalent CLI
 commands. MCP and CLI are the primary surfaces and expose the full 59-action set.
 
 The REST endpoint at `POST /v1/synapse` is a thin compatibility shim. It routes

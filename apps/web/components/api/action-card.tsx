@@ -115,19 +115,13 @@ function paramTypeLabel(type: (typeof ACTIONS)[number]["params"][number]["type"]
 }
 
 function mcpEquivalent(actionId: string, params: Record<string, unknown>) {
-  if (actionId === "help") return 'flux(action="help") or scout(action="help")';
+  if (actionId === "help") return "flux_help() or scout_help()";
 
-  const [domain, action, subaction] = actionId.split(".");
-  const args = Object.entries(params)
-    .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
-    .join(", ");
-
-  if (domain === "flux" && action && subaction) {
-    return `flux(action="${action}", subaction="${subaction}"${args ? `, ${args}` : ""})`;
-  }
-
-  if (domain === "scout" && action) {
-    return `scout(action="${action}"${args ? `, ${args}` : ""})`;
+  if (actionId.startsWith("flux.") || actionId.startsWith("scout.")) {
+    const args = Object.entries(params)
+      .map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+      .join(", ");
+    return `${actionId.replaceAll(".", "_")}(${args})`;
   }
 
   return `${WEB_APP_CONFIG.serviceName}(action="${actionId}")`;

@@ -46,46 +46,82 @@ fn optional_fields(name: &str) -> &'static [&'static str] {
 
 pub(super) fn catalog() -> &'static [Operation] {
     static OPS: OnceLock<Vec<Operation>> = OnceLock::new();
-    OPS.get_or_init(|| {
-        let mut result=Vec::new();
-        for (domain,kind) in [("flux",OperationTool::Flux),("scout",OperationTool::Scout)]{
-            let source=&tool_definitions().iter().find(|v|v["name"]==domain).expect("domain schema")["inputSchema"]["properties"];
-            for spec in operations_for_tool(kind){
-                let topic=spec.subaction.map_or_else(||spec.action.to_owned(),|s|format!("{}:{s}",spec.action));
-                let name=format!("{domain}_{}",topic.replace(':',"_"));
-                let description=if spec.action=="help" {format!("List {domain} operations or describe a topic.")}else{
-                    topic_markdown(&topic).and_then(|t|t.lines().next()).unwrap_or(spec.name).to_owned()
-                };
-                let mut properties=Map::new();
-                for &field in spec.required_params.iter().chain(optional_fields(spec.name)).chain(spec.required_any.iter().flat_map(|f|f.iter())){
-                    properties.insert(field.into(),source[field].clone());
-                }
-                if spec.action!="help" {
-                    properties.insert("response_format".into(),source["response_format"].clone());
-                    if domain=="flux" {
-                        properties.insert("host".into(),source["host"].clone());
-                    }
-                }
-                match spec.name {
-                    "flux.container.list"=>properties["state"]["enum"]=json!(crate::actions::CONTAINER_STATES),
-                    "flux.docker.rmi"|"flux.docker.prune"=>properties["force"]["const"]=json!(true),
-                    "flux.container.exec"=>properties["command"]["minItems"]=json!(1),
-                    "scout.peek"=>properties["depth"]["maximum"]=json!(10),
-                    "scout.find"=>properties["depth"]["maximum"]=json!(20),
-                    _=>{}
-                }
-                let mut schema=json!({"type":"object","properties":properties,"additionalProperties":false,"required":spec.required_params});
-                if !spec.required_any.is_empty(){
-                    schema["oneOf"]=json!(spec.required_any.iter().map(|group|json!({"required":group})).collect::<Vec<_>>());
-                    if spec.name=="scout.delta" {
-                        schema["oneOf"][0]["not"]=json!({"anyOf":[{"required":["target_host"]},{"required":["target_path"]}]});
-                    }
-                }
-                result.push(Operation{name,domain,spec,description,schema:std::mem::take(schema.as_object_mut().expect("object schema"))});
+    OPS.get_or_init(build_catalog)
+}
+
+fn build_catalog() -> Vec<Operation> {
+    let mut result = Vec::new();
+    for (domain, kind) in [
+        ("flux", OperationTool::Flux),
+        ("scout", OperationTool::Scout),
+    ] {
+        let source = &tool_definitions()
+            .iter()
+            .find(|v| v["name"] == domain)
+            .expect("domain schema")["inputSchema"]["properties"];
+        for spec in operations_for_tool(kind) {
+            let topic = spec.subaction.map_or_else(
+                || spec.action.to_owned(),
+                |s| format!("{}:{s}", spec.action),
+            );
+            let name = format!("{domain}_{}", topic.replace(':', "_"));
+            let description = if spec.action == "help" {
+                format!("List {domain} operations or describe a topic.")
+            } else {
+                topic_markdown(&topic)
+                    .and_then(|t| t.lines().next())
+                    .unwrap_or(spec.name)
+                    .to_owned()
+            };
+            let mut properties = Map::new();
+            for &field in spec
+                .required_params
+                .iter()
+                .chain(optional_fields(spec.name))
+                .chain(spec.required_any.iter().flat_map(|f| f.iter()))
+            {
+                properties.insert(field.into(), source[field].clone());
             }
+            if spec.action != "help" {
+                properties.insert("response_format".into(), source["response_format"].clone());
+                if domain == "flux" {
+                    properties.insert("host".into(), source["host"].clone());
+                }
+            }
+            match spec.name {
+                "flux.container.list" => {
+                    properties["state"]["enum"] = json!(crate::actions::CONTAINER_STATES)
+                }
+                "flux.docker.rmi" | "flux.docker.prune" => {
+                    properties["force"]["const"] = json!(true)
+                }
+                "flux.container.exec" => properties["command"]["minItems"] = json!(1),
+                "scout.peek" => properties["depth"]["maximum"] = json!(10),
+                "scout.find" => properties["depth"]["maximum"] = json!(20),
+                _ => {}
+            }
+            let mut schema = json!({"type":"object","properties":properties,"additionalProperties":false,"required":spec.required_params});
+            if !spec.required_any.is_empty() {
+                schema["oneOf"] = json!(
+                    spec.required_any
+                        .iter()
+                        .map(|group| json!({"required":group}))
+                        .collect::<Vec<_>>()
+                );
+                if spec.name == "scout.delta" {
+                    schema["oneOf"][0]["not"] = json!({"anyOf":[{"required":["target_host"]},{"required":["target_path"]}]});
+                }
+            }
+            result.push(Operation {
+                name,
+                domain,
+                spec,
+                description,
+                schema: std::mem::take(schema.as_object_mut().expect("object schema")),
+            });
         }
-        result
-    })
+    }
+    result
 }
 
 impl Operation {
@@ -136,3 +172,7 @@ pub(super) fn bind(name: &str, args: &mut Value) -> Result<&'static str, &'stati
     }
     Ok(op.domain)
 }
+
+#[cfg(test)]
+#[path = "atomic_tests.rs"]
+mod tests;

@@ -6,7 +6,7 @@ Synapse is a Rust port of
 [synapse-mcp](https://github.com/dinglebear-ai/synapse-mcp), built with the
 [rmcp](https://github.com/modelcontextprotocol/rust-sdk) framework.
 
-The server exposes two MCP tools (`flux` and `scout`) plus equivalent CLI
+The server exposes 60 typed MCP tools plus equivalent CLI
 commands, with a versioned action-level compatibility fixture. See [known parity gaps](#known-parity-gaps) for features that are not ported.
 
 ## Contents
@@ -50,7 +50,7 @@ project and keeps the operator-facing `synapse` binary.
 ## Capabilities And Boundaries
 
 Synapse provides local Docker, Compose, host, SSH, log, ZFS, and file-operation
-workflows through two MCP tools and the equivalent CLI:
+workflows through two operation families and the equivalent CLI:
 
 - `flux` manages Docker infrastructure, containers, Compose projects, and host
   inspection.
@@ -192,24 +192,31 @@ first; `plugins/README.md` maps each plugin option to its variable. Re-run
 
 | Surface | Status | Purpose |
 |---|---:|---|
-| MCP | Required | Agent-facing `flux` and `scout` tools |
+| MCP | Required | Typed `flux_*` and `scout_*` tools |
 | CLI | Required | Scriptable parity surface for operators |
 | REST | Compatibility | Thin local action endpoint for 14 of 59 actions |
 | Web | Present | Lightweight static admin shell |
 
 ## MCP Tool Reference
 
-Synapse exposes two MCP tools:
+Synapse exposes two operation families:
 
 - `flux`: Docker daemon, container, host, and Compose operations.
 - `scout`: SSH/local host inspection, filesystem reads, allowlisted exec,
   multi-host emit, file beam, ZFS, and logs.
 
-Both tools use an action-dispatched JSON shape:
+Each operation has a dedicated tool and a focused input schema. There are
+60 tools for 59 registry entries because each family has its own help tool.
+Omit `action` and `subaction`; the name fixes the route. Refresh your client
+catalog after upgrading. Existing clients can still call the old `flux` and
+`scout` routers, but they no longer appear in `tools/list`. CLI and REST are unchanged.
 
 ```json
-{"name":"flux","arguments":{"action":"docker","subaction":"info"}}
-{"name":"scout","arguments":{"action":"nodes"}}
+{"name":"flux_docker_info","arguments":{}}
+```
+
+```json
+{"name":"scout_nodes","arguments":{}}
 ```
 
 The detailed action tables below are curated README reference material. The

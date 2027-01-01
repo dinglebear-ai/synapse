@@ -1,10 +1,4 @@
-//! Tool JSON schemas for the MCP synapse tool.
-//!
-//! This file defines the action list and input schema for the `synapse` tool.
-//! MCP clients inspect this schema to know what arguments are valid.
-//!
-//! **Template**: rename `synapse` to your tool name. Add/remove actions and
-//! parameters to match your service. Use `"required": [...]` for mandatory args.
+//! Family-level field schemas for compatibility resources and typed MCP tools.
 
 use std::sync::OnceLock;
 

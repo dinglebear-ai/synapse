@@ -328,3 +328,5 @@ just install-hooks
 ## Maintenance rule
 
 When adding, renaming, or changing a script, update this README and any Justfile recipe that calls it.
+
+`check-schema-docs.py --write` lists the typed MCP names from the operation registry. Run it with `--check` to detect drift.

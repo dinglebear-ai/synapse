@@ -3,7 +3,7 @@
 ## What this project is
 
 `synapse` is the Rust MCP and CLI server for local Synapse workflows. It is a
-full-parity Rust port of `synapse-mcp`, exposing two MCP tools:
+full-parity Rust port of `synapse-mcp`, exposing two operation families:
 
 - `flux` for Docker daemon, container, host, and Compose operations.
 - `scout` for SSH/local filesystem, process, ZFS, log, transfer, and allowlisted
