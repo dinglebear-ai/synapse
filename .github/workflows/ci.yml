@@ -327,6 +327,9 @@ jobs:
       - name: Run template feature smoke tests
         run: bash scripts/test-template-features.sh
 
+      - name: Test installer and repair contracts
+        run: python3 scripts/ops-fixture-tests.py
+
       - name: Check blob sizes
         run: python3 scripts/check-blob-size.py --base origin/main --head HEAD
 
@@ -364,6 +367,7 @@ jobs:
   npm:
     name: npm launcher
     runs-on: ci-pool-typescript
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
