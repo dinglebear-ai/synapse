@@ -60,6 +60,8 @@ is omitted; destructive ops always require an explicit `host`.
 
 #### `action="container"` — Container lifecycle + inspection (14 subactions)
 
+List and search return `count` for all matching containers observed on successful hosts. When the response budget omits matches, `truncated: true` and `returned` describe the returned prefix. `partial` and `errors` still represent host failures; completeness cannot be inferred from a partial result.
+
 ```json
 {"name":"flux","arguments":{"action":"container","subaction":"list"}}
 {"name":"flux","arguments":{"action":"container","subaction":"list","state":"running","name_filter":"nginx"}}
@@ -163,6 +165,8 @@ elicitation confirmation gate.
 ```
 
 `sort` values: `cpu`, `mem`, `pid`, `time`.
+
+`truncated` indicates the requested row cap or incomplete transport output. `transport_truncated: true` means the remote result was truncated before filtering; only complete lines are returned, and the result is not exhaustive.
 
 #### `action="df"` — Disk usage
 

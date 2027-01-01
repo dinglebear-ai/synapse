@@ -357,6 +357,8 @@ present; local operator usage can stay on stdio.
 | `recreate` | `synapse:write` | Recreate container with image pull (destructive); requires `host`, `container_id`; optional `pull` (default true) |
 | `exec` | `synapse:write` | Execute command inside container (destructive, execvp); requires `host`, `container_id`, `command` array |
 
+List/search `count` is the total observed matches on successful hosts. A bounded response includes `truncated: true` and `returned`; `partial` indicates host errors.
+
 #### `flux host` — Host inspection (9 actions)
 
 | Subaction | Scope | Description |
@@ -409,6 +411,8 @@ present; local operator usage can stay on stdio.
 | `exec` | `synapse:write` | Execute allowlisted command (destructive, execvp); requires `host`, `command`; optional `path`, `args`, `timeout_secs` |
 | `emit` | `synapse:write` | Multi-host execution (destructive); requires `targets` array, `command`; optional `args`, `timeout_secs` |
 | `beam` | `synapse:write` | Bounded root-confined file transfer (destructive); requires `source_host`, `source_path`, `dest_host`, `dest_path`; both paths must be under configured Scout/Compose roots |
+
+Process results distinguish row-limit truncation from `transport_truncated`; the latter means the source output was incomplete before filtering.
 
 #### `scout zfs` — ZFS introspection (3 subactions)
 
