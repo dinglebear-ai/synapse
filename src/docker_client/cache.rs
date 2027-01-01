@@ -81,7 +81,7 @@ impl DockerClientCache {
 
         cell.get_or_try_init(|| async {
             let client = if Self::is_local(host) {
-                BollardClient::connect_local(host)?
+                BollardClient::connect_local(host).await?
             } else {
                 BollardClient::connect_remote(&self.pool, host).await?
             };

@@ -44,7 +44,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           components: rustfmt
 
       - name: cargo fmt --check
@@ -61,7 +62,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
           components: clippy
 
       - name: cargo clippy -- -D warnings
@@ -78,7 +80,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Install cargo-nextest
         uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0 # cargo-nextest
@@ -96,7 +99,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0 # cargo-llvm-cov
@@ -119,7 +123,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Configure disposable localhost SSH fixture
         shell: bash
@@ -273,7 +278,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Check PATTERNS.md contracts
         run: cargo xtask patterns
@@ -322,7 +328,8 @@ jobs:
       - name: Install Rust and kache
         uses: ./.github/actions/setup-rust-kache
         with:
-          toolchain: 1.97.1
+          toolchain: 1.99.1
+          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
 
       - name: Install cargo-deny
         uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0

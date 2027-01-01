@@ -16,7 +16,7 @@
 #   3. Installs it to ~/.local/bin (no root required)
 #   4. Verifies the installation with --version
 #
-# Requirements: Linux x86_64, curl, tar, sha256sum
+# Requirements: Linux x86_64 or macOS arm64, curl, tar, sha256sum or shasum
 # =============================================================================
 
 set -euo pipefail
@@ -56,33 +56,13 @@ ok()    { printf "${C_GREEN}[OK]${C_RESET}    %s\n" "$*"; }
 # ── Detect OS and architecture ────────────────────────────────────────────────
 
 detect_platform() {
-  local arch
-
-  case "$(uname -s)" in
-    Linux) ;;
-    Darwin)
-      error "macOS release binaries are not published."
-      error "Build from source: cargo install --git https://github.com/${REPO}"
-      exit 1
-      ;;
-    *)
-      error "Unsupported OS: $(uname -s)"
-      error "Build from source: cargo install --git https://github.com/${REPO}"
-      exit 1
-      ;;
+  case "$(uname -s):$(uname -m)" in
+    Linux:x86_64|Linux:amd64) PLATFORM=x86_64 ;;
+    Darwin:arm64) PLATFORM=macos-arm64 ;;
+    *) error "Unsupported platform: $(uname -s)/$(uname -m)"
+       error "Build from source: cargo install --git https://github.com/${REPO}"
+       exit 1 ;;
   esac
-
-  case "$(uname -m)" in
-    x86_64|amd64) arch="x86_64" ;;
-    *)
-      error "Unsupported architecture: $(uname -m)"
-      error "Only x86_64 release binaries are published."
-      error "Build from source: cargo install --git https://github.com/${REPO}"
-      exit 1
-      ;;
-  esac
-
-  PLATFORM="${arch}"
   ARCHIVE_EXT="tar.gz"
 }
 
@@ -134,7 +114,11 @@ download_and_install() {
   info "Verifying checksum..."
   curl --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 15 --max-time 30 -fsSL \
     "${sums_url}" -o "${tmp_dir}/${archive}.sha256"
-  (cd "${tmp_dir}" && sha256sum --check --strict "${archive}.sha256")
+  if command -v sha256sum >/dev/null; then
+    (cd "${tmp_dir}" && sha256sum --check --strict "${archive}.sha256")
+  else
+    (cd "${tmp_dir}" && shasum -a 256 -c "${archive}.sha256")
+  fi
   ok "Checksum verified"
 
   info "Extracting..."

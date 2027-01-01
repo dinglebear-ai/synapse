@@ -18,7 +18,11 @@ function targetFor(platform = process.platform, arch = process.arch) {
     };
   }
 
-  throw new Error(`Unsupported platform ${platform}/${arch}. Supported targets: linux/x64.`);
+  if (platform === "darwin" && arch === "arm64") {
+    return { asset: "synapse-macos-arm64.tar.gz", binary: "synapse" };
+  }
+
+  throw new Error(`Unsupported platform ${platform}/${arch}. Supported targets: linux/x64, darwin/arm64.`);
 }
 
 function releaseVersion(env = process.env) {

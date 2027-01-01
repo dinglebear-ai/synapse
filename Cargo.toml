@@ -5,7 +5,7 @@ resolver = "3"
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.99.1"
 authors = ["dinglebear.ai <hello@dinglebear.ai>"]
 license = "AGPL-3.0-only"
 readme = "README.md"
@@ -13,8 +13,8 @@ homepage = "https://github.com/dinglebear-ai/synapse#readme"
 repository = "https://github.com/dinglebear-ai/synapse"
 
 [workspace.dependencies]
-rmcp = { version = "=3.1.0", default-features = false }
-schemars = "=1.2.1"
+rmcp = { version = "=3.17.1", default-features = false }
+schemars = "=1.2.1" # matches labby-auth schema ABI
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
@@ -89,26 +89,25 @@ schemars.workspace = true
 chrono = { version = "0.4", features = ["serde"] }
 
 # Config
-toml = "1.1"
+toml = "1.2"
 
 # OAuth + JWT
-lab-auth = { git = "https://github.com/dinglebear-ai/labby.git", rev = "87cec3241f9baef22335de9cc8629ebbcd8ba047", package = "lab-auth" }
+lab-auth = { git = "https://github.com/dinglebear-ai/labby.git", rev = "226ca70da9a2a464b3c2ec092019c04d641b5e34", package = "labby-auth", features = ["http-axum"] }
 url = "2"
 
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
-# HTTP client. (Kept at 0.12: reqwest 0.13 renamed the rustls-tls feature flags;
-# deduping with lab-auth's 0.13 is deferred to a focused follow-up.)
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# HTTP client
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "query"] }
 
 # Platform dirs — for default_data_dir() (~/.synapse detection)
 # TEMPLATE: Used in config.rs default_data_dir(). Keep this dep.
-dirs = "6"
+dirs = "7"
 
 # SSH config parser for ~/.ssh/config auto-discovery
-ssh2-config = "0.7"
+ssh2-config = "0.10"
 # Track every file matched by SSH Include directives for cache invalidation.
 glob = "0.3"
 
@@ -134,7 +133,7 @@ dashmap = "6"
 # Docker Engine API client (flux docker/container/compose ops). Cached per host;
 # remote hosts connect through B1's SSH-forwarded unix socket. bollard's `Docker`
 # is cheap to Clone (Arc-internal), so each cache entry holds it by value.
-bollard = "0.21"
+bollard = "0.22"
 
 # Stream combinators for bollard logs()/stats() streaming surfaces.
 futures-util = "0.3"

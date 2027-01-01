@@ -162,7 +162,7 @@ pub fn topic_index(domain: &str) -> Value {
     json!({
         "tool": domain,
         "topics": keys,
-        "hint": format!("Pass topic=\"<key>\" to get help for a specific topic. E.g. {{action:\"help\", topic:\"container:list\"}}"),
+        "hint": "Pass topic=\"<key>\" to get help for a specific topic. E.g. {action:\"help\", topic:\"container:list\"}",
     })
 }
 

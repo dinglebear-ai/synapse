@@ -160,3 +160,7 @@ The `AuthPolicy` enum in `src/server.rs` controls what the router does:
 | `Mounted { auth_state: Some(_) }` | OAuth mode (+ optional token) | Yes (OAuth / token) | Yes |
 
 Public endpoints (`/health`, `/ready`, `/status`) are never gated by auth, regardless of policy. `/status` returns only local redacted runtime metadata.
+
+## OAuth token encryption
+
+The upgraded authentication library requires `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` in OAuth mode. Provision a 32-byte secret (for example, `openssl rand -hex 32`), store it securely in the server environment and keep it stable across restarts. Do not expose this key or regenerate it between runs. Bearer-only mode is unchanged.

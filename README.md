@@ -578,3 +578,15 @@ Source-of-truth docs and code are split as follows:
 ## License
 
 Original Dinglebear-authored portions of this project are licensed under [AGPL-3.0-only](LICENSE). Separate commercial licensing is available for organizations that need terms outside the AGPL. Third-party material remains under its original license. See [LICENSING.md](https://github.com/dinglebear-ai/synapse/blob/main/LICENSING.md).
+
+## OAuth token encryption
+
+The upgraded authentication library requires `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` in OAuth mode. Provision a 32-byte secret (for example, `openssl rand -hex 32`), store it securely in the server environment and keep it stable across restarts. Do not expose this key or regenerate it between runs. Bearer-only mode is unchanged.
+
+## Native Claude and Codex Agent Plugin packages
+
+The self-contained local packs live in `plugins/synapse/claude` and `plugins/synapse/codex`. They launch `synapse mcp` from PATH and use existing local configuration, with no embedded credentials, monitors, or hooks. Build the native binary where needed. The original plugin directory retains its configured remote HTTP transport; do not switch an existing remote installation to local stdio implicitly. Generate both native packages with `python3 scripts/generate-native-plugins.py`.
+
+### Native release architecture
+
+Release assets target Linux x86_64 and native Apple Silicon macOS arm64. The package launcher and shell installer select the matching checksummed archive; existing unsupported architectures remain unsupported. The hosted macOS job validates the binary is ARM64 and runs its version command.

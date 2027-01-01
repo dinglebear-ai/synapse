@@ -11,7 +11,7 @@ Two MCP tools: **`flux`** for Docker/host inspection, **`scout`** for SSH/local
 host operations. Start with read-only inspection. Use write-scope or
 confirmation-gated actions only when explicitly requested or clearly necessary.
 
-Use these tools before falling back to direct SSH or Docker API calls.
+Use these tools rather than direct SSH or Docker API calls. Never use a fallback to bypass an authorization or confirmation gate. The new native Claude/Codex packs connect through an explicitly installed local PATH binary; the legacy plugin keeps its configured remote HTTP connection.
 
 ## Quick Action Table
 

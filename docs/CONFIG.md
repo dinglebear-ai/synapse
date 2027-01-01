@@ -52,3 +52,7 @@ Per-host `exec_allowlist` entries enable explicitly trusted custom commands with
 | `LoopbackDev` | loopback bind or loopback no-auth | no auth, no scopes |
 | `Mounted` bearer | non-loopback with `SYNAPSE_MCP_TOKEN` | bearer auth and scope checks |
 | `Mounted` OAuth | `SYNAPSE_MCP_AUTH_MODE=oauth` | OAuth/JWT auth and scope checks |
+
+## OAuth token encryption
+
+The upgraded authentication library requires `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` in OAuth mode. Provision a 32-byte secret (for example, `openssl rand -hex 32`), store it securely in the server environment and keep it stable across restarts. Do not expose this key or regenerate it between runs. Bearer-only mode is unchanged.

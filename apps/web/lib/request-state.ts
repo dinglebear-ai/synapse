@@ -2,12 +2,7 @@ import type { CapabilitiesResult } from "./api";
 import type { ActionScope } from "./template";
 
 export type CapabilityState =
-  | "anonymous"
-  | "checking"
-  | "read"
-  | "write"
-  | "expired"
-  | "unavailable";
+  "anonymous" | "checking" | "read" | "write" | "expired" | "unavailable";
 
 export interface RequestLease {
   signal: AbortSignal;

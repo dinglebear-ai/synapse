@@ -436,3 +436,32 @@ fn setup_repair_oauth_writes_oauth_env_lines() {
     );
     assert_env_file_mode(&data_dir.join(".env"));
 }
+
+#[test]
+fn native_plugin_packs_preserve_local_stdio_connection_and_skills() {
+    let skill = read("plugins/synapse/skills/synapse/SKILL.md");
+    for (client, hidden) in [("claude", ".claude"), ("codex", ".agents")] {
+        let pack = format!("plugins/synapse/{client}");
+        for file in ["plugin.json", &format!(".{client}-plugin/plugin.json")] {
+            let manifest = json(&format!("{pack}/{file}"));
+            assert_eq!(manifest["name"], "synapse");
+            assert_eq!(manifest["license"], "AGPL-3.0-only");
+            assert!(manifest.get("hooks").is_none());
+            assert!(manifest.get("userConfig").is_none());
+        }
+        for file in ["mcp.json", ".mcp.json"] {
+            let value = json(&format!("{pack}/{file}"));
+            assert_eq!(
+                value["mcpServers"]["synapse"],
+                serde_json::json!({
+                    "type":"stdio","command":"synapse","args":["mcp"]
+                })
+            );
+        }
+        assert_eq!(read(&format!("{pack}/skills/synapse/SKILL.md")), skill);
+        assert_eq!(
+            read(&format!("{pack}/{hidden}/skills/synapse/SKILL.md")),
+            skill
+        );
+    }
+}
