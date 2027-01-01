@@ -433,5 +433,5 @@ impl SshExecutor for SshPool {
 }
 
 #[cfg(test)]
-#[path = "pool_eviction_tests.rs"]
+#[path = "pool_tests.rs"]
 mod eviction_tests;
