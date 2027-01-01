@@ -65,15 +65,17 @@ RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/li
 # BuildKit cache the compiled dependencies as a separate layer — subsequent
 # builds that only change src/ skip this expensive step entirely.
 COPY Cargo.toml Cargo.lock ./
-# Strip xtask workspace member — not needed in Docker build context
-RUN sed -i 's/, \"xtask\"//g; s/\"xtask\", //g; s/\"xtask\"//g' Cargo.toml
+# Preserve the exact workspace membership recorded in Cargo.lock. A tiny
+# xtask placeholder is sufficient to resolve the lockfile; it is not built.
+COPY xtask/Cargo.toml xtask/Cargo.toml
+RUN mkdir -p xtask/src && printf 'fn main() {}\n' > xtask/src/main.rs
 
 # TEMPLATE: Replace "example" cache IDs with your service name to avoid
 #           sharing cache with other projects on the same build host.
 RUN --mount=type=cache,id=synapse-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=synapse-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=synapse-cargo-target,target=/app/target,sharing=locked \
-    mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release --locked -p synapse && rm -rf src
+    mkdir src && echo "fn main() {}" > src/main.rs && touch src/lib.rs && cargo build --release --locked -p synapse && rm -rf src
 
 # ── Application build ─────────────────────────────────────────────────────────
 # Now copy the real source and build the actual binary.
@@ -176,7 +178,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 
 # MCP registry label — used by Claude Code plugin discovery.
 # TEMPLATE: Replace with your registry path: "tv.nashost/yourservice-mcp"
-LABEL io.modelcontextprotocol.server.name="tv.nashost/synapse"
+LABEL io.modelcontextprotocol.server.name="ai.dinglebear/synapse"
 
 # Entrypoint handles permission setup and privilege drop.
 # CMD is the default argument passed to entrypoint.sh.
