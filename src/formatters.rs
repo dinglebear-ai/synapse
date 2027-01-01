@@ -251,12 +251,11 @@ pub(crate) fn markdown_code_block(language: Option<&str>, content: &str) -> Stri
 ///
 /// Format: `As of (UTC): HH:MM:SS | MM/DD/YYYY`
 pub(crate) fn format_timestamp() -> String {
-    use chrono::Utc;
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     format!(
         "As of (UTC): {} | {}",
-        now.format("%H:%M:%S"),
-        now.format("%m/%d/%Y")
+        now.strftime("%H:%M:%S"),
+        now.strftime("%m/%d/%Y")
     )
 }
 

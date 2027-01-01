@@ -29,7 +29,6 @@
 use anyhow::Result;
 use bollard::container::LogOutput;
 use bollard::query_parameters::{ListContainersOptions, LogsOptions, StatsOptions, TopOptions};
-use chrono::Utc;
 use futures_util::StreamExt;
 use serde_json::{Map, Value, json};
 
@@ -387,7 +386,7 @@ pub fn parse_time_spec(spec: &str) -> Result<i32> {
                 'h' => 3600,
                 _ => 86400,
             };
-            let now = Utc::now().timestamp();
+            let now = jiff::Timestamp::now().as_second();
             return Ok((now - value * mult) as i32);
         }
     }
@@ -396,9 +395,9 @@ pub fn parse_time_spec(spec: &str) -> Result<i32> {
         return Ok(spec.parse::<i64>()? as i32);
     }
     // Absolute RFC 3339 / ISO 8601.
-    let dt = chrono::DateTime::parse_from_rfc3339(spec)
+    let dt = time::OffsetDateTime::parse(spec, &time::format_description::well_known::Rfc3339)
         .map_err(|e| anyhow::anyhow!("invalid time spec {spec:?}: {e}"))?;
-    Ok(dt.timestamp() as i32)
+    Ok(dt.unix_timestamp() as i32)
 }
 
 #[cfg(test)]

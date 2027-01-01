@@ -55,7 +55,7 @@ impl ActivityLog {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let event = ActivityEvent {
             sequence: state.next_sequence,
-            timestamp: chrono::Utc::now().to_rfc3339(),
+            timestamp: jiff::Timestamp::now().to_string(),
             transport: transport.to_owned(),
             action: action.to_owned(),
             ok,
