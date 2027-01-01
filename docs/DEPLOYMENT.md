@@ -19,7 +19,7 @@ last_reviewed: "2026-07-27"
 
 # Deployment
 
-Synapse supports three deployment modes:
+Synapse supports the following deployment modes:
 
 1. **Local development** with `just dev`.
 2. **Docker Compose** with `just docker-up`.
