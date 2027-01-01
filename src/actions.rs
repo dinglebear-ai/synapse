@@ -197,7 +197,7 @@ pub fn rest_help() -> Value {
     json!({
         "actions": rest::action_names(),
         "mcp_only_actions": mcp_only_action_names(),
-        "usage": "Use MCP tools `flux` and `scout`, or CLI commands `synapse flux ...` and `synapse scout ...`.",
+        "usage": "Use typed MCP tools such as `flux_host_status` and `scout_nodes`, or CLI commands `synapse flux ...` and `synapse scout ...`.",
         "examples": {
             "flux":  {"action": "docker", "subaction": "info"},
             "scout": {"action": "nodes"},
