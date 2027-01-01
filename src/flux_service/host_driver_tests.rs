@@ -217,6 +217,11 @@ async fn host_doctor_local_exec_checks_return_results() {
         "processes".to_owned(),
     ];
     let result = flux.host_doctor("local", checks).await.unwrap();
+    assert_eq!(
+        flux.docker_clients.len(),
+        0,
+        "exec checks must not initialize Docker"
+    );
     assert_eq!(result["host"], "local");
     let check_arr = result["checks"]
         .as_array()

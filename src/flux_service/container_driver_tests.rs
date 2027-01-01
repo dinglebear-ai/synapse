@@ -368,3 +368,27 @@ async fn container_list_no_hosts_gives_all_ok_empty() {
     assert_eq!(result["partial"], false);
     assert_eq!(result["count"], 0);
 }
+
+#[test]
+fn bounded_inventory_preserves_counts_order_and_partial_errors() {
+    use super::{INVENTORY_BYTES, Inventory, inventory_result};
+    let mut a = Inventory::default();
+    let mut b = Inventory::default();
+    for i in 0..2000 {
+        a.push(serde_json::json!({"name":"demo","id":i}));
+    }
+    b.push(serde_json::json!({"name":"demo"}));
+    let result = inventory_result(
+        crate::fanout::FanoutOutcome::PartialSuccess {
+            ok: vec![("a".into(), a), ("b".into(), b)],
+            errors: vec![("c".into(), "offline".into())],
+        },
+        Some("demo"),
+    );
+    assert_eq!(result["count"], 2001);
+    assert_eq!(result["truncated"], true);
+    assert_eq!(result["partial"], true);
+    assert_eq!(result["errors"]["c"], "offline");
+    assert_eq!(result["containers"][0]["id"], 0);
+    assert!(serde_json::to_vec(&result["containers"]).unwrap().len() <= INVENTORY_BYTES + 1);
+}

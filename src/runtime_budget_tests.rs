@@ -92,3 +92,10 @@ async fn async_stream_drain_discards_after_cap_without_stopping_the_producer() {
     assert_eq!(retained.len(), SERVICE_TEXT_FIELD_BYTE_CAP);
     assert!(retained.ends_with("[truncated]\n"));
 }
+
+#[cfg(unix)]
+#[tokio::test(start_paused = true)]
+async fn inherited_pipe_cannot_outlive_deadline() {
+    let result = run_local_command("sh", &["-c", "sleep 2 & exit 0"], None).await;
+    assert!(result.unwrap_err().to_string().contains("timed out"));
+}

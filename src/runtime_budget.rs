@@ -70,12 +70,17 @@ pub async fn run_local_command(
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("stdout configured as piped");
     let stderr = child.stderr.take().expect("stderr configured as piped");
-    let stdout_task = tokio::spawn(drain_bounded(stdout, SERVICE_TEXT_FIELD_BYTE_CAP));
-    let stderr_task = tokio::spawn(drain_bounded(stderr, SERVICE_TEXT_FIELD_BYTE_CAP));
-    let status =
-        with_operation_deadline(&format!("local command `{program}`"), child.wait()).await?;
-    let stdout = stdout_task.await??;
-    let stderr = stderr_task.await??;
+    // A descendant may keep either pipe open after the child exits. Own all
+    // three futures under one deadline so cancellation also drops both readers.
+    let (status, stdout, stderr) =
+        with_operation_deadline(&format!("local command `{program}`"), async {
+            tokio::try_join!(
+                async { child.wait().await.map_err(anyhow::Error::from) },
+                drain_bounded(stdout, SERVICE_TEXT_FIELD_BYTE_CAP),
+                drain_bounded(stderr, SERVICE_TEXT_FIELD_BYTE_CAP)
+            )
+        })
+        .await?;
     Ok(CommandOutput {
         stdout,
         stderr,
@@ -103,7 +108,7 @@ where
 {
     use tokio::io::AsyncReadExt;
     let mut retained = Vec::with_capacity(cap.min(8192));
-    let mut buffer = [0_u8; 8192];
+    let mut buffer = vec![0_u8; 8192];
     let mut truncated = false;
     loop {
         let read = reader.read(&mut buffer).await?;
