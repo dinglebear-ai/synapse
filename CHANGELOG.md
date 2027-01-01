@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Retire the obsolete spin/RSA advisory exceptions. Cargo Deny now rejects every yanked dependency, and Cargo Audit has no ignored advisory.
+
 - Container list/search return a bounded inventory prefix, total observed matching count, and explicit truncated/returned metadata; partial host failures remain separate.
 - Compose discovery resolves effective names with Compose interpolation and environment precedence, checks scan-only identity before operations, and retains the ordered config file set for active projects. Ambiguous scan names no longer select an arbitrary config file.
 - Process results indicate transport truncation separately from requested row limits.

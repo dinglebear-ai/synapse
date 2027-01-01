@@ -11,23 +11,10 @@ no-default-features = false
 
 [advisories]
 version = 2
-# `spin 0.9.8` is forced by lab-auth -> jsonwebtoken -> rsa -> lazy_static.
-# A repository guard permits only that exact package through 2026-10-01 and
-# fails on every other yanked crate. Remove this exception when lab-auth moves
-# off the RSA dependency chain. See scripts/check-yanked-exceptions.py.
-yanked = "warn"
-
-# Known advisories we've reviewed and accepted:
-ignore = [
-  # RUSTSEC-2023-0071 — Marvin Attack (RSA timing side-channel) in the `rsa` crate.
-  # Pulled in transitively: lab-auth → jsonwebtoken → rsa v0.9.10 / v0.10.0-rc.18.
-  # No upstream fix exists yet (as of 2026-05). The RSA keys are used for JWT
-  # signing only (short-lived tokens, not long-term data encryption), and the
-  # server is not exposed to untrusted timing oracles in its normal deployment.
-  # Revisit when jsonwebtoken releases a fix or switches to a constant-time impl.
-  # RE-EVALUATE: 2026-12-01 — check jsonwebtoken ≥ 9.4 or lab-auth bump for fix.
-  { id = "RUSTSEC-2023-0071", reason = "no fix available; risk accepted for JWT-only usage via lab-auth" },
-]
+# The old spin/RSA exception chain is gone from the locked dependency graph.
+# Reject all yanked crates; no advisory ignore entries remain.
+yanked = "deny"
+ignore = []
 
 # ── Licenses ──────────────────────────────────────────────────────────────────
 

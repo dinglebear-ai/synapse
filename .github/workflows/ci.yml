@@ -361,9 +361,6 @@ jobs:
       - name: cargo deny check
         run: cargo deny --all-features check
 
-      - name: Enforce time-bounded yanked exceptions
-        run: python3 scripts/check-yanked-exceptions.py
-
   npm:
     name: npm launcher
     runs-on: ci-pool-typescript

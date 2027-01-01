@@ -15,7 +15,6 @@ Maintenance and automation scripts for the template. Shell scripts are written f
 | `check-dependency-updates.sh` | Report lockfile-compatible and latest dependency updates. |
 | `check-file-size.sh` | Pre-commit source file size budget. |
 | `check-runtime-current.sh` | Detect stale Docker/systemd runtimes. |
-| `check-yanked-exceptions.py` | Fail on unapproved or expired yanked dependency exceptions. |
 | `check-openapi.py` | Generate/check `docs/generated/openapi.json` for the REST API surface. |
 | `check-schema-docs.py` | Generate/check `docs/MCP_SCHEMA.md` and action docs. |
 | `check-scaffold-intent-contract.py` | Validate scaffold intent schema and examples without third-party dependencies. |
@@ -140,17 +139,6 @@ just runtime-current
 ```
 
 Systemd mode compares the running process hash to the unit `ExecStart` binary and optional expected binary. Docker mode compares the running container image ID with the local Compose image ID.
-
-### `check-yanked-exceptions.py`
-
-```bash
-python3 scripts/check-yanked-exceptions.py
-```
-
-Runs the Cargo Deny advisories check and rejects every yanked dependency except
-the exact, documented, time-bounded exception in the script. It also fails once
-an exception reaches its expiry date, ensuring the waiver cannot become
-permanent by accident.
 
 ### `check-schema-docs.py`
 

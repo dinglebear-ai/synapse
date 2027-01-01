@@ -29,7 +29,7 @@ just template-check
 scripts/pre-release-check.sh
 ```
 
-`just ci` delegates to `cargo xtask ci`, which runs formatting, clippy, tests, TOML checks, pattern checks, and audit when supporting tools are installed. The audit command ignores only `RUSTSEC-2023-0071`, the no-fix RSA timing advisory documented and time-bounded by `deny.toml`; every other vulnerability still fails the gate.
+`just ci` delegates to `cargo xtask ci`, which runs formatting, clippy, tests, TOML checks, pattern checks, and audit when supporting tools are installed. The audit command has no advisory exceptions; Cargo Deny also rejects every yanked crate.
 
 ## GitHub workflows
 
@@ -45,10 +45,10 @@ Runs on push/PR to main:
 - `live-integration`: disposable localhost `sshd`, SSH-pool reuse, and live MCP JSON-RPC
 - `web`: `pnpm install --frozen-lockfile`, audit, lint, typecheck, tests, and build
 - `toml`: `taplo check`
-- `deny`: `cargo deny check` plus the time-bounded yanked-dependency guard
+- `deny`: `cargo deny check` with all yanked dependencies denied
 - `gitleaks`: secret scanning
 
-All Rust jobs use Rust 1.90, matching the crate MSRV and release/container
+All Rust jobs use Rust 1.99.1, matching the crate MSRV and release/container
 builders. This prevents a moving `stable` toolchain from silently becoming the
 only tested compiler.
 
@@ -61,13 +61,11 @@ localhost `sshd`, requires the normally optional `tests/ssh_pool.rs` fixture,
 starts the real HTTP server, and invokes `scout nodes` plus an SSH-backed
 `scout peek` through `/mcp`.
 
-## Yanked dependency exception
+## Dependency advisory policy
 
-`spin 0.9.8` is currently forced through
-`lab-auth -> jsonwebtoken -> rsa -> lazy_static`. `cargo deny` reports yanked
-dependencies as warnings, and `scripts/check-yanked-exceptions.py` fails CI for
-every yanked crate except that exact name/version pair. The exception expires
-on 2026-10-01, so CI will force removal or an explicit review by then.
+The former spin/RSA dependency chain is no longer present. All yanked
+dependencies and reported vulnerability advisories now fail the checks;
+there is no active waiver.
 
 ### `.github/workflows/docker-publish.yml`
 
