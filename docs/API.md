@@ -28,58 +28,56 @@ stream and requires read scope on mounted deployments.
 
 ## MCP Tools
 
-Both tools follow the same calling convention:
-
-```json
-{"name": "<tool>", "arguments": {"action": "<action>", "subaction": "<subaction>", ...params}}
-```
+Discover each operation using `tools/list`. Call its name with only its
+own parameters. Do not supply `action` or `subaction` to a named tool.
+The old `flux` and `scout` routers are unlisted compatibility aliases.
+The examples below are independent calls, one per line.
 
 ### `flux` — Docker infrastructure management
 
-The `flux` tool manages Docker hosts, containers, images, networks, volumes, and
-Compose stacks. All read-only ops fan out across all configured hosts when `host`
-is omitted; destructive ops always require an explicit `host`.
+The `flux_*` family manages Docker hosts, containers, images, networks, volumes, and
+Compose stacks. For operations with optional `host`, omitting it can fan out to multiple hosts. Check each operation’s required fields.
 
-#### `action="docker"` — Docker daemon (9 subactions)
+#### `docker` — Docker daemon (9 subactions)
 
 ```json
-{"name":"flux","arguments":{"action":"docker","subaction":"info"}}
-{"name":"flux","arguments":{"action":"docker","subaction":"df"}}
-{"name":"flux","arguments":{"action":"docker","subaction":"images"}}
-{"name":"flux","arguments":{"action":"docker","subaction":"images","dangling_only":true}}
-{"name":"flux","arguments":{"action":"docker","subaction":"networks"}}
-{"name":"flux","arguments":{"action":"docker","subaction":"volumes"}}
-{"name":"flux","arguments":{"action":"docker","subaction":"pull","host":"myhost","image":"nginx:latest"}}
-{"name":"flux","arguments":{"action":"docker","subaction":"build","host":"myhost","context":"/srv/app","tag":"myapp:dev"}}
-{"name":"flux","arguments":{"action":"docker","subaction":"rmi","host":"myhost","image":"nginx:old","force":true}}
-{"name":"flux","arguments":{"action":"docker","subaction":"prune","host":"myhost","prune_target":"containers","force":true}}
+{"name":"flux_docker_info","arguments":{}}
+{"name":"flux_docker_df","arguments":{}}
+{"name":"flux_docker_images","arguments":{}}
+{"name":"flux_docker_images","arguments":{"dangling_only":true}}
+{"name":"flux_docker_networks","arguments":{}}
+{"name":"flux_docker_volumes","arguments":{}}
+{"name":"flux_docker_pull","arguments":{"host":"myhost","image":"nginx:latest"}}
+{"name":"flux_docker_build","arguments":{"host":"myhost","context":"/srv/app","tag":"myapp:dev"}}
+{"name":"flux_docker_rmi","arguments":{"host":"myhost","image":"nginx:old","force":true}}
+{"name":"flux_docker_prune","arguments":{"host":"myhost","prune_target":"containers","force":true}}
 ```
 
 `prune_target` values: `containers`, `images`, `volumes`, `networks`,
 `buildcache`, `all`.
 
-#### `action="container"` — Container lifecycle + inspection (14 subactions)
+#### `container` — Container lifecycle + inspection (14 subactions)
 
 List and search return `count` for all matching containers observed on successful hosts. When the response budget omits matches, `truncated: true` and `returned` describe the returned prefix. `partial` and `errors` still represent host failures; completeness cannot be inferred from a partial result.
 
 ```json
-{"name":"flux","arguments":{"action":"container","subaction":"list"}}
-{"name":"flux","arguments":{"action":"container","subaction":"list","state":"running","name_filter":"nginx"}}
-{"name":"flux","arguments":{"action":"container","subaction":"inspect","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"inspect","container_id":"abc123","summary":true}}
-{"name":"flux","arguments":{"action":"container","subaction":"logs","container_id":"abc123","lines":100}}
-{"name":"flux","arguments":{"action":"container","subaction":"logs","container_id":"abc123","since":"30m","grep":"ERROR"}}
-{"name":"flux","arguments":{"action":"container","subaction":"stats"}}
-{"name":"flux","arguments":{"action":"container","subaction":"top","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"search","query":"nginx"}}
-{"name":"flux","arguments":{"action":"container","subaction":"start","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"stop","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"restart","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"pause","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"resume","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"pull","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"recreate","container_id":"abc123"}}
-{"name":"flux","arguments":{"action":"container","subaction":"exec","container_id":"abc123","command":["ls","-la","/var/log"]}}
+{"name":"flux_container_list","arguments":{}}
+{"name":"flux_container_list","arguments":{"state":"running","name_filter":"nginx"}}
+{"name":"flux_container_inspect","arguments":{"container_id":"abc123"}}
+{"name":"flux_container_inspect","arguments":{"container_id":"abc123","summary":true}}
+{"name":"flux_container_logs","arguments":{"container_id":"abc123","lines":100}}
+{"name":"flux_container_logs","arguments":{"container_id":"abc123","since":"30m","grep":"ERROR"}}
+{"name":"flux_container_stats","arguments":{}}
+{"name":"flux_container_top","arguments":{"container_id":"abc123"}}
+{"name":"flux_container_search","arguments":{"query":"nginx"}}
+{"name":"flux_container_start","arguments":{"container_id":"abc123","host":"myhost"}}
+{"name":"flux_container_stop","arguments":{"container_id":"abc123","host":"myhost"}}
+{"name":"flux_container_restart","arguments":{"container_id":"abc123","host":"myhost"}}
+{"name":"flux_container_pause","arguments":{"container_id":"abc123","host":"myhost"}}
+{"name":"flux_container_resume","arguments":{"container_id":"abc123","host":"myhost"}}
+{"name":"flux_container_pull","arguments":{"container_id":"abc123","host":"myhost"}}
+{"name":"flux_container_recreate","arguments":{"container_id":"abc123","host":"myhost"}}
+{"name":"flux_container_exec","arguments":{"container_id":"abc123","command":["ls","-la","/var/log"],"host":"myhost"}}
 ```
 
 `exec` uses execvp semantics — `command` is an argv array; index 0 is the
@@ -89,104 +87,104 @@ binary. No shell is involved. Optional `exec_user`, `exec_workdir`,
 `state` values for `list`: `running`, `exited`, `paused`, `restarting`, `all`.
 `stream` values for `logs`: `stdout`, `stderr`, `both`.
 
-#### `action="host"` — Host inspection (9 subactions)
+#### `host` — Host inspection (9 subactions)
 
 ```json
-{"name":"flux","arguments":{"action":"host","subaction":"status"}}
-{"name":"flux","arguments":{"action":"host","subaction":"info"}}
-{"name":"flux","arguments":{"action":"host","subaction":"uptime"}}
-{"name":"flux","arguments":{"action":"host","subaction":"resources"}}
-{"name":"flux","arguments":{"action":"host","subaction":"services","host":"myhost"}}
-{"name":"flux","arguments":{"action":"host","subaction":"services","host":"myhost","state":"running","service":"nginx"}}
-{"name":"flux","arguments":{"action":"host","subaction":"network"}}
-{"name":"flux","arguments":{"action":"host","subaction":"mounts","host":"myhost"}}
-{"name":"flux","arguments":{"action":"host","subaction":"ports","host":"myhost","protocol":"tcp","limit":50}}
-{"name":"flux","arguments":{"action":"host","subaction":"doctor","host":"myhost"}}
-{"name":"flux","arguments":{"action":"host","subaction":"doctor","host":"myhost","checks":"docker,containers,resources"}}
+{"name":"flux_host_status","arguments":{}}
+{"name":"flux_host_info","arguments":{}}
+{"name":"flux_host_uptime","arguments":{}}
+{"name":"flux_host_resources","arguments":{}}
+{"name":"flux_host_services","arguments":{"host":"myhost"}}
+{"name":"flux_host_services","arguments":{"host":"myhost","state":"running","service":"nginx"}}
+{"name":"flux_host_network","arguments":{}}
+{"name":"flux_host_mounts","arguments":{"host":"myhost"}}
+{"name":"flux_host_ports","arguments":{"host":"myhost","protocol":"tcp","limit":50}}
+{"name":"flux_host_doctor","arguments":{"host":"myhost"}}
+{"name":"flux_host_doctor","arguments":{"host":"myhost","checks":"docker,containers,resources"}}
 ```
 
-#### `action="compose"` — Compose project management (10 subactions)
+#### `compose` — Compose project management (10 subactions)
 
 ```json
-{"name":"flux","arguments":{"action":"compose","subaction":"list","host":"myhost"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"status","host":"myhost","project":"mystack"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"up","host":"myhost","project":"mystack"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"down","host":"myhost","project":"mystack"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"down","host":"myhost","project":"mystack","remove_volumes":true,"force":true}}
-{"name":"flux","arguments":{"action":"compose","subaction":"restart","host":"myhost","project":"mystack"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"recreate","host":"myhost","project":"mystack"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"logs","host":"myhost","project":"mystack","lines":200}}
-{"name":"flux","arguments":{"action":"compose","subaction":"build","host":"myhost","project":"mystack"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"pull","host":"myhost","project":"mystack"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"refresh","host":"myhost"}}
+{"name":"flux_compose_list","arguments":{"host":"myhost"}}
+{"name":"flux_compose_status","arguments":{"host":"myhost","project":"mystack"}}
+{"name":"flux_compose_up","arguments":{"host":"myhost","project":"mystack"}}
+{"name":"flux_compose_down","arguments":{"host":"myhost","project":"mystack"}}
+{"name":"flux_compose_down","arguments":{"host":"myhost","project":"mystack","remove_volumes":true,"force":true}}
+{"name":"flux_compose_restart","arguments":{"host":"myhost","project":"mystack"}}
+{"name":"flux_compose_recreate","arguments":{"host":"myhost","project":"mystack"}}
+{"name":"flux_compose_logs","arguments":{"host":"myhost","project":"mystack","lines":200}}
+{"name":"flux_compose_build","arguments":{"host":"myhost","project":"mystack"}}
+{"name":"flux_compose_pull","arguments":{"host":"myhost","project":"mystack"}}
+{"name":"flux_compose_refresh","arguments":{"host":"myhost"}}
 ```
 
-#### `action="help"` — Flux documentation
+#### `help` — Flux documentation
 
 ```json
-{"name":"flux","arguments":{"action":"help"}}
-{"name":"flux","arguments":{"action":"help","topic":"container:list"}}
-{"name":"flux","arguments":{"action":"help","topic":"docker:prune","format":"json"}}
+{"name":"flux_help","arguments":{}}
+{"name":"flux_help","arguments":{"topic":"container:list"}}
+{"name":"flux_help","arguments":{"topic":"docker:prune","format":"json"}}
 ```
 
 ---
 
 ### `scout` — SSH/local host inspection
 
-The `scout` tool inspects hosts via SSH or local execution. Destructive ops
+The `scout_*` family inspects hosts via SSH or local execution. Destructive ops
 (`exec`, `emit`, `beam`) require `synapse:write` scope and go through the
 elicitation confirmation gate.
 
-#### `action="nodes"` — List configured hosts
+#### `nodes` — List configured hosts
 
 ```json
-{"name":"scout","arguments":{"action":"nodes"}}
+{"name":"scout_nodes","arguments":{}}
 ```
 
-#### `action="peek"` — Read file/directory
+#### `peek` — Read file/directory
 
 ```json
-{"name":"scout","arguments":{"action":"peek","host":"myhost","path":"/etc/nginx/nginx.conf"}}
-{"name":"scout","arguments":{"action":"peek","host":"myhost","path":"/var/log","tree":true,"depth":3}}
+{"name":"scout_peek","arguments":{"host":"myhost","path":"/etc/nginx/nginx.conf"}}
+{"name":"scout_peek","arguments":{"host":"myhost","path":"/var/log","tree":true,"depth":3}}
 ```
 
-#### `action="find"` — Find files by glob
+#### `find` — Find files by glob
 
 ```json
-{"name":"scout","arguments":{"action":"find","host":"myhost","path":"/etc","pattern":"*.conf"}}
-{"name":"scout","arguments":{"action":"find","host":"myhost","path":"/var/log","pattern":"*.log","depth":5,"limit":100}}
+{"name":"scout_find","arguments":{"host":"myhost","path":"/etc","pattern":"*.conf"}}
+{"name":"scout_find","arguments":{"host":"myhost","path":"/var/log","pattern":"*.log","depth":5,"limit":100}}
 ```
 
-#### `action="ps"` — List processes
+#### `ps` — List processes
 
 ```json
-{"name":"scout","arguments":{"action":"ps","host":"myhost"}}
-{"name":"scout","arguments":{"action":"ps","host":"myhost","sort":"mem","grep":"nginx","limit":20}}
+{"name":"scout_ps","arguments":{"host":"myhost"}}
+{"name":"scout_ps","arguments":{"host":"myhost","sort":"mem","grep":"nginx","limit":20}}
 ```
 
 `sort` values: `cpu`, `mem`, `pid`, `time`.
 
 `truncated` indicates the requested row cap or incomplete transport output. `transport_truncated: true` means the remote result was truncated before filtering; only complete lines are returned, and the result is not exhaustive.
 
-#### `action="df"` — Disk usage
+#### `df` — Disk usage
 
 ```json
-{"name":"scout","arguments":{"action":"df","host":"myhost"}}
-{"name":"scout","arguments":{"action":"df","host":"myhost","path":"/var"}}
+{"name":"scout_df","arguments":{"host":"myhost"}}
+{"name":"scout_df","arguments":{"host":"myhost","path":"/var"}}
 ```
 
-#### `action="delta"` — Compare files/content
+#### `delta` — Compare files/content
 
 ```json
-{"name":"scout","arguments":{"action":"delta","source_host":"host1","source_path":"/etc/nginx/nginx.conf","target_host":"host2","target_path":"/etc/nginx/nginx.conf"}}
-{"name":"scout","arguments":{"action":"delta","source_host":"myhost","source_path":"/etc/hosts","content":"127.0.0.1 localhost\n"}}
+{"name":"scout_delta","arguments":{"source_host":"host1","source_path":"/etc/nginx/nginx.conf","target_host":"host2","target_path":"/etc/nginx/nginx.conf"}}
+{"name":"scout_delta","arguments":{"source_host":"myhost","source_path":"/etc/hosts","content":"127.0.0.1 localhost\n"}}
 ```
 
-#### `action="exec"` — Execute allowlisted command (destructive)
+#### `exec` — Execute allowlisted command (destructive)
 
 ```json
-{"name":"scout","arguments":{"action":"exec","host":"myhost","command":"hostname"}}
-{"name":"scout","arguments":{"action":"exec","host":"myhost","command":"tail","args":["-n","50","/var/log/syslog"]}}
+{"name":"scout_exec","arguments":{"host":"myhost","command":"hostname"}}
+{"name":"scout_exec","arguments":{"host":"myhost","command":"tail","args":["-n","50","/var/log/syslog"]}}
 ```
 
 Built-in typed commands: `cat`, `head`, `tail`, `grep`, `rg`, `ls`,
@@ -195,16 +193,16 @@ Built-in typed commands: `cat`, `head`, `tail`, `grep`, `rg`, `ls`,
 commands can be enabled through `execAllowlist`, but receive a zero-argument
 policy until a typed argument policy is registered. Use `scout find` for file search.
 
-#### `action="emit"` — Multi-host execution (destructive)
+#### `emit` — Multi-host execution (destructive)
 
 ```json
-{"name":"scout","arguments":{"action":"emit","targets":[{"host":"host1"},{"host":"host2"}],"command":"uptime"}}
+{"name":"scout_emit","arguments":{"targets":[{"host":"host1"},{"host":"host2"}],"command":"uptime"}}
 ```
 
-#### `action="beam"` — File transfer (destructive)
+#### `beam` — File transfer (destructive)
 
 ```json
-{"name":"scout","arguments":{"action":"beam","source_host":"host1","source_path":"/srv/config/nginx.conf","dest_host":"host2","dest_path":"/srv/config/nginx.conf"}}
+{"name":"scout_beam","arguments":{"source_host":"host1","source_path":"/srv/config/nginx.conf","dest_host":"host2","dest_path":"/srv/config/nginx.conf"}}
 ```
 
 Both paths must be beneath the respective host's configured `scoutReadRoots` or
@@ -212,45 +210,44 @@ Both paths must be beneath the respective host's configured `scoutReadRoots` or
 transfer is capped at 64 MiB and uses the configured SSH topology rather than
 ambient `scp` settings.
 
-#### `action="zfs"` — ZFS introspection (3 subactions)
+#### `zfs` — ZFS introspection (3 subactions)
 
 ```json
-{"name":"scout","arguments":{"action":"zfs","subaction":"pools","host":"myhost"}}
-{"name":"scout","arguments":{"action":"zfs","subaction":"pools","host":"myhost","pool":"tank"}}
-{"name":"scout","arguments":{"action":"zfs","subaction":"datasets","host":"myhost","pool":"tank","recursive":true}}
-{"name":"scout","arguments":{"action":"zfs","subaction":"datasets","host":"myhost","dataset_type":"filesystem"}}
-{"name":"scout","arguments":{"action":"zfs","subaction":"snapshots","host":"myhost","dataset":"tank/data","limit":50}}
+{"name":"scout_zfs_pools","arguments":{"host":"myhost"}}
+{"name":"scout_zfs_pools","arguments":{"host":"myhost","pool":"tank"}}
+{"name":"scout_zfs_datasets","arguments":{"host":"myhost","pool":"tank","recursive":true}}
+{"name":"scout_zfs_datasets","arguments":{"host":"myhost","dataset_type":"filesystem"}}
+{"name":"scout_zfs_snapshots","arguments":{"host":"myhost","dataset":"tank/data","limit":50}}
 ```
 
 `dataset_type` values: `filesystem`, `volume`, `snapshot`, `bookmark`, `all`.
 
-#### `action="logs"` — Log retrieval (4 subactions)
+#### `logs` — Log retrieval (4 subactions)
 
 ```json
-{"name":"scout","arguments":{"action":"logs","subaction":"syslog","host":"myhost","lines":100}}
-{"name":"scout","arguments":{"action":"logs","subaction":"journal","host":"myhost","unit":"docker","priority":"err"}}
-{"name":"scout","arguments":{"action":"logs","subaction":"journal","host":"myhost","since":"-1h","until":"now","lines":200}}
-{"name":"scout","arguments":{"action":"logs","subaction":"dmesg","host":"myhost","grep":"error"}}
-{"name":"scout","arguments":{"action":"logs","subaction":"auth","host":"myhost","lines":50}}
+{"name":"scout_logs_syslog","arguments":{"host":"myhost","lines":100}}
+{"name":"scout_logs_journal","arguments":{"host":"myhost","unit":"docker","priority":"err"}}
+{"name":"scout_logs_journal","arguments":{"host":"myhost","since":"-1h","until":"now","lines":200}}
+{"name":"scout_logs_dmesg","arguments":{"host":"myhost","grep":"error"}}
+{"name":"scout_logs_auth","arguments":{"host":"myhost","lines":50}}
 ```
 
 `lines` is clamped to [1, 500]; default 100. All log subactions support
 `grep` (applied locally after retrieval, injection-safe).
 
-#### `action="help"` — Scout documentation
+#### `help` — Scout documentation
 
 ```json
-{"name":"scout","arguments":{"action":"help"}}
-{"name":"scout","arguments":{"action":"help","topic":"zfs:pools"}}
-{"name":"scout","arguments":{"action":"help","topic":"exec","format":"json"}}
+{"name":"scout_help","arguments":{}}
+{"name":"scout_help","arguments":{"topic":"zfs:pools"}}
+{"name":"scout_help","arguments":{"topic":"exec","format":"json"}}
 ```
 
 ---
 
 ## CLI Parity
 
-Every MCP action is also reachable from the CLI. The tool name becomes the first
-positional argument, action the second, and subaction the third.
+Every MCP action is also reachable from the CLI. Use the family, action and optional subaction as separate CLI arguments.
 
 ```bash
 # flux docker

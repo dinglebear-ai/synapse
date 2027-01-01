@@ -193,9 +193,9 @@ Use this skill whenever you need to query or manage Synapse.
 ## Tier 1: MCP tool (preferred)
 Use when the Synapse MCP server is configured in your agent.
 
-scout(action="nodes")
-flux(action="docker", subaction="info")
-scout(action="help")          # always available, no auth required
+scout_nodes()
+flux_docker_info()
+scout_help()
 
 ## Tier 2: CLI binary
 Use when MCP is unavailable but the binary is installed in $PATH.
