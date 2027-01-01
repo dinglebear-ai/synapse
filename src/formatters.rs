@@ -122,6 +122,13 @@ pub fn render_action_output(
         ("flux", "docker", Some("images")) => docker::render_docker_images_markdown(v),
         ("flux", "docker", Some("networks")) => docker::render_docker_networks_markdown(v),
         ("flux", "docker", Some("volumes")) => docker::render_docker_volumes_markdown(v),
+        ("flux", "container", Some("list" | "search")) => {
+            let rendered = render_generic_markdown(v);
+            match container::inventory_truncation_message(v) {
+                Some(notice) => format!("{notice}\n\n{rendered}"),
+                None => rendered,
+            }
+        }
         ("flux", "container", Some("inspect")) => container::render_container_inspect_markdown(v),
         ("flux", "container", Some("logs")) => container::render_container_logs_markdown(v),
         ("flux", "container", Some("start")) => container::render_container_start_markdown(v),
@@ -137,6 +144,13 @@ pub fn render_action_output(
         ("flux", "compose", Some("restart")) => compose::render_compose_restart_markdown(v),
         ("flux", "compose", Some("logs")) => compose::render_compose_logs_markdown(v),
         ("scout", "nodes", _) => scout::render_scout_nodes_markdown(v),
+        ("scout", "ps", _) => {
+            let rendered = render_generic_markdown(v);
+            match scout::ps_truncation_message(v) {
+                Some(notice) => format!("{notice}\n\n{rendered}"),
+                None => rendered,
+            }
+        }
         ("scout", "peek", _) => scout::render_scout_peek_markdown(v),
         ("scout", "df", _) => scout::render_scout_df_markdown(v),
         ("scout", "exec", _) => scout::render_scout_exec_markdown(v),
