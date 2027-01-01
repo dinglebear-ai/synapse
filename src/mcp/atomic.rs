@@ -88,6 +88,22 @@ fn build_catalog() -> Vec<Operation> {
                     properties.insert("host".into(), source["host"].clone());
                 }
             }
+            // These fields are shared by the old domain router. The named
+            // tools must describe only this operation's accepted shape.
+            if let Some(host) = properties.get_mut("host") {
+                host["description"] = if spec.required_params.contains(&"host") {
+                    json!("Exact configured host name (required). Discover names with scout_nodes.")
+                } else {
+                    json!("Exact configured host name; omit to inspect all configured hosts.")
+                };
+            }
+            if let Some(container) = properties.get_mut("container_id") {
+                container["description"] = if spec.required_params.contains(&"container_id") {
+                    json!("Container ID or name (required).")
+                } else {
+                    json!("Container ID or name; omit to return all container stats.")
+                };
+            }
             match spec.name {
                 "flux.container.list" => {
                     properties["state"]["enum"] = json!(crate::actions::CONTAINER_STATES)
@@ -96,8 +112,51 @@ fn build_catalog() -> Vec<Operation> {
                     properties["force"]["const"] = json!(true)
                 }
                 "flux.container.exec" => properties["command"]["minItems"] = json!(1),
-                "scout.peek" => properties["depth"]["maximum"] = json!(10),
-                "scout.find" => properties["depth"]["maximum"] = json!(20),
+                "scout.peek" => {
+                    properties["depth"]["maximum"] = json!(10);
+                    properties["depth"]["description"] =
+                        json!("Directory tree depth, 1–10 (default 3).");
+                    properties["path"]["description"] = json!(
+                        "Absolute file or directory path under the host's configured read roots."
+                    );
+                }
+                "scout.find" => {
+                    properties["depth"]["maximum"] = json!(20);
+                    properties["depth"]["description"] =
+                        json!("Maximum search depth, 1–20 (default 10).");
+                    properties["path"]["description"] = json!(
+                        "Absolute starting directory under the host's configured read roots."
+                    );
+                }
+                "scout.df" => {
+                    properties["path"]["description"] =
+                        json!("Optional mount point; omit to show filesystem usage.");
+                }
+                "scout.exec" => {
+                    properties["path"]["description"] = json!(
+                        "Optional absolute working directory under configured read roots; local hosts only."
+                    );
+                    properties["timeout_secs"]["maximum"] =
+                        json!(crate::scout_service::exec::MAX_TIMEOUT_SECS);
+                    properties["timeout_secs"]["description"] =
+                        json!("Per-host timeout in seconds, 1–300 (default 30).");
+                }
+                "scout.emit" => {
+                    properties["targets"]["minItems"] = json!(1);
+                    properties["targets"]["items"]["additionalProperties"] = json!(false);
+                    properties["targets"]["items"]["properties"]["host"]["description"] =
+                        json!("Exact configured host name (required).");
+                    properties["targets"]["items"]["properties"]["path"]["description"] = json!(
+                        "Optional absolute working directory under configured read roots; local hosts only."
+                    );
+                    properties["targets"]["description"] = json!(
+                        "One or more configured host targets, each with an optional local working directory."
+                    );
+                    properties["timeout_secs"]["maximum"] =
+                        json!(crate::scout_service::exec::MAX_TIMEOUT_SECS);
+                    properties["timeout_secs"]["description"] =
+                        json!("Per-host timeout in seconds, 1–300 (default 30).");
+                }
                 _ => {}
             }
             let mut schema = json!({"type":"object","properties":properties,"additionalProperties":false,"required":spec.required_params});
