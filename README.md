@@ -224,6 +224,19 @@ Omit `action` and `subaction`; the name fixes the route. Refresh your client
 catalog after upgrading. Existing clients can still call the old `flux` and
 `scout` routers, but they no longer appear in `tools/list`. CLI and REST are unchanged.
 
+Each named MCP tool advertises its operation-specific `outputSchema` and
+returns a matching structured content object. The `result` field preserves
+the existing service result, including named host lists, rows, status and
+partial-failure information. Help can return either its index or topic text.
+Nested Docker API models preserve daemon-defined extension fields. The
+`truncated` flag on the outer envelope indicates a response-size limit, not
+whether the service result itself contains partial/truncated data. If the
+structured result cannot fit the response budget, the envelope instead
+contains `truncated: true` and a `notice`; a write must not be retried just to
+retrieve its response. Execution errors retain their existing error envelope.
+Rendered text is retained when it fits alongside the structured result.
+The legacy router tools continue to return their historical text format.
+
 ```json
 {"name":"flux_docker_info","arguments":{}}
 ```

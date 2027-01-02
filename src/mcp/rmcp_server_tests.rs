@@ -30,6 +30,12 @@ fn initialize_metadata_matches_registry_and_describes_operator_workflow() {
 
     let instructions = wire["instructions"].as_str().unwrap();
     let tools = rmcp_tool_definitions();
+    assert_eq!(tools.len(), 60);
+    for tool in &tools {
+        let wire = serde_json::to_value(tool).unwrap();
+        assert_eq!(wire["outputSchema"]["type"], "object", "{}", tool.name);
+        assert!(wire["outputSchema"]["oneOf"].is_array());
+    }
     for tool in ["scout_nodes", "flux_help", "scout_help"] {
         assert!(tools.iter().any(|candidate| candidate.name == tool));
         assert!(instructions.contains(tool));

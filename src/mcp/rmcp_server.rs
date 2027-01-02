@@ -30,7 +30,7 @@ use crate::server::{AppState, AuthPolicy};
 use super::{
     atomic, prompts, resources,
     response::{
-        render_mcp_tool_output, tool_error_result, tool_result_from_text,
+        render_mcp_tool_output, tool_error_result, tool_result_from_text, typed_tool_result,
         validate_response_format_arg,
     },
     tools::execute_tool,
@@ -110,6 +110,7 @@ impl ServerHandler for SynapseRmcpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let tool_name = request.name.to_string();
+        let activity_tool_name = tool_name.clone();
         let mut arguments = request
             .arguments
             .map(Value::Object)
@@ -236,7 +237,14 @@ impl ServerHandler for SynapseRmcpServer {
                             ));
                         }
                     };
-                    let result = tool_result_from_text(text);
+                    let result = if atomic::catalog()
+                        .iter()
+                        .any(|op| op.name == activity_tool_name)
+                    {
+                        typed_tool_result(text, result)
+                    } else {
+                        tool_result_from_text(text)
+                    };
                     self.state
                         .activity
                         .record("mcp", &activity_action, result.is_ok(), None);
@@ -361,7 +369,7 @@ fn rmcp_tool_definitions() -> Vec<Tool> {
     atomic::catalog()
         .iter()
         .map(|op| {
-            Tool::new_with_raw(
+            let mut tool = Tool::new_with_raw(
                 Cow::Owned(op.name.clone()),
                 Some(Cow::Owned(op.description.clone())),
                 Arc::new(op.schema.clone()),
@@ -372,7 +380,9 @@ fn rmcp_tool_definitions() -> Vec<Tool> {
                     .destructive(op.spec.destructive)
                     .idempotent(false)
                     .open_world(true),
-            )
+            );
+            tool.output_schema = Some(Arc::new(super::output::schema(&op.name)));
+            tool
         })
         .collect()
 }
