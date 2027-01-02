@@ -1,10 +1,9 @@
 # Toolchain used to BUILD synapse locally and in CI. Tracks the fleet's current
 # Rust (1.99.1) so local builds match CI exactly.
 #
-# This is deliberately NOT the MSRV. The compatibility floor is Cargo.toml's
-# `rust-version` and it is enforced separately by .github/workflows/msrv.yml,
-# which pins its own older toolchain. Bumping this file does not change what
-# synapse promises to compile on.
+# The compatibility floor is Cargo.toml's `rust-version`, the same release
+# today, so the `rust` job in .github/workflows/ci.yml checks both. If they ever
+# differ, give the floor its own check with the older toolchain.
 [toolchain]
 channel = "1.99.1"
 components = ["rustfmt", "clippy"]
