@@ -288,11 +288,17 @@ async fn newest_lines(
         &lines,
         grep.unwrap_or(""),
     ];
-    if is_local_host(host) {
-        LocalExec.run("env", &args).await
+    let mut out = if is_local_host(host) {
+        LocalExec.run("env", &args).await?
     } else {
-        RemoteExec { executor, host }.run("env", &args).await
+        RemoteExec { executor, host }.run("env", &args).await?
+    };
+    // The awk of BSD and macOS doesn't report that the command failed. An
+    // answer with nothing but an error message is a failure there too.
+    if out.exit_code == Some(0) && out.stdout.is_empty() && !out.stderr.trim().is_empty() {
+        out.exit_code = Some(1);
     }
+    Ok(out)
 }
 
 /// Read the kernel ring buffer via `dmesg --color=never`.

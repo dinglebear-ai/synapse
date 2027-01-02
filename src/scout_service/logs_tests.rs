@@ -384,6 +384,53 @@ fn dmesg_returns_permission_error_gracefully() {
     assert!(result["help"].as_str().unwrap().contains("CAP_SYSLOG"));
 }
 
+/// An `awk` that ends with 0 although the command it ran failed, like the one
+/// of BSD and macOS.
+struct SilentAwkExec;
+
+#[async_trait]
+impl SshExecutor for SilentAwkExec {
+    async fn exec(
+        &self,
+        _host: &HostConfig,
+        _program: &str,
+        args: &[&str],
+    ) -> anyhow::Result<CommandOutput> {
+        let command = args[3];
+        let (stdout, stderr) = if command.ends_with("/var/log/messages") {
+            ("from messages\n", "")
+        } else if command.starts_with("dmesg") {
+            (
+                "",
+                "dmesg: read kernel buffer failed: Operation not permitted",
+            )
+        } else {
+            ("", "tail: cannot open the log: No such file or directory")
+        };
+        Ok(CommandOutput {
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+            exit_code: Some(0),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_failure_that_awk_hides_still_counts() {
+    let host = ssh_host();
+
+    let syslog = super::syslog(&host, &SilentAwkExec, 10, None)
+        .await
+        .unwrap();
+    assert_eq!(syslog["output"], "from messages");
+
+    let auth = super::auth(&host, &SilentAwkExec, 10, None).await;
+    assert!(auth.unwrap_err().to_string().contains("/var/log/secure"));
+
+    let dmesg = super::dmesg(&host, &SilentAwkExec, 10, None).await.unwrap();
+    assert_eq!(dmesg["error"], "permission_required");
+}
+
 /// Run the fixed `awk` program for real.
 #[cfg(unix)]
 fn run_awk(command: &str, lines: &str, grep: &str) -> (bool, String) {
