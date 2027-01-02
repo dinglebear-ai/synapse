@@ -197,6 +197,10 @@ fn ps_lists_this_process_by_default() {
         ))
         .unwrap();
     assert!(
+        !value["rows"].to_string().contains("ps aux --sort"),
+        "{value}"
+    );
+    assert!(
         value["rows"]
             .as_array()
             .unwrap()

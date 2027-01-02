@@ -25,13 +25,13 @@ const VALID_PS_SORTS: &[&str] = &["cpu", "mem", "pid", "time"];
 /// often longer, so a filter that ran here would miss processes. A first line
 /// `[truncated]` says that processes were left out for their size. The command
 /// is always one of ours: nothing from the caller may go in there, because `awk`
-/// hands it to a shell. The name `synapse_ps_filter` is how the filter finds and
-/// skips its own process, whose arguments contain the text that it looks for.
+/// hands it to a shell. The filter skips that command, and its own process, which
+/// it knows by the name `synapse_ps_filter`: its arguments contain `ARGV[4]`.
 const FILTER_PS_AWK: &str = r#"BEGIN {
   synapse_ps_filter = ARGV[1]; keep = ARGV[2] + 0; user = ARGV[3]; want = ARGV[4]
   while ((synapse_ps_filter | getline line) > 0) {
     if (!seen++) { header = line; continue }
-    if (index(line, "synapse_ps" "_filter")) continue
+    if (index(line, "synapse_ps" "_filter") || index(line, synapse_ps_filter)) continue
     if (user != "" && index(line, user) != 1) continue
     if (want != "" && !index(line, want)) continue
     if (count >= keep || cut) continue
