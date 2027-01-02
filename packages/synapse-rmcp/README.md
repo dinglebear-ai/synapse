@@ -183,7 +183,7 @@ To share one Synapse between several apps, you can also add it to
 
 There are plugins for Claude Code, Codex and Gemini CLI. They add the tools and a skill that
 teaches your assistant to use them well. Use a plugin or add the server by hand, not both, or
-you get every tool twice. The [plugin page](plugins/README.md) helps you pick one.
+you get every tool twice. The [plugin page](https://github.com/dinglebear-ai/synapse/blob/main/plugins/README.md) helps you pick one.
 
 ### Without an app
 
@@ -270,7 +270,7 @@ A few names that don't explain themselves:
 - `scout exec` runs one command on a server, and `scout emit` runs it on several.
 - `scout beam` copies one file, up to 64 MiB, from one server to another.
 
-`flux_help` and `scout_help` explain each one. That makes 60 tools. [Every tool](docs/API.md)
+`flux_help` and `scout_help` explain each one. That makes 60 tools. [Every tool](https://github.com/dinglebear-ai/synapse/blob/main/docs/API.md)
 has an example of each.
 
 ### Say yes to a change
@@ -371,15 +371,15 @@ The most important ones:
 | `SYNAPSE_MCP_PORT` | `40080` | The port it listens on |
 | `SYNAPSE_MCP_TOKEN` | empty | The password apps must send. It only lets them look |
 | `SYNAPSE_MCP_ALLOWED_HOSTS` | empty | The names or addresses other computers use to reach Synapse, separated by commas, such as `192.168.1.5,myserver`. Without it only `localhost` and the public address work |
-| `SYNAPSE_MCP_AUTH_MODE` | `bearer` | `oauth` turns on [sign-in with Google](docs/AUTH.md) |
+| `SYNAPSE_MCP_AUTH_MODE` | `bearer` | `oauth` turns on [sign-in with Google](https://github.com/dinglebear-ai/synapse/blob/main/docs/AUTH.md) |
 | `SYNAPSE_NOAUTH` | `false` | `true` lets everyone in if there is no password or sign-in. See [Who can use it](#who-can-use-it) |
 | `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` | `false` | `true` skips the questions before a change. Leave it off |
 | `SYNAPSE_CONFIG_FILE` | empty | A file with your servers, if it isn't `~/.config/synapse-mcp/config.json` |
 | `SYNAPSE_HOSTS_CONFIG` | empty | The same list of servers as JSON, without a file. It wins over the file |
 | `RUST_LOG` | `info` for the server | How much Synapse writes to its log |
 
-[All settings](docs/CONFIG.md) has the rest, and
-[`config.example.toml`](config.example.toml) shows them as a file.
+[All settings](https://github.com/dinglebear-ai/synapse/blob/main/docs/CONFIG.md) has the rest, and
+[`config.example.toml`](https://github.com/dinglebear-ai/synapse/blob/main/config.example.toml) shows them as a file.
 
 ## Who can use it
 
@@ -397,7 +397,7 @@ that is:
 There are 2 permissions. `synapse:read` is enough to look. Changes need `synapse:write`, which
 also allows looking. The password only gives `synapse:read`, so a change is refused with
 `requires scope: synapse:write`. To change things over a network, use
-[sign-in](docs/AUTH.md), or a proxy that checks who gets in.
+[sign-in](https://github.com/dinglebear-ai/synapse/blob/main/docs/AUTH.md), or a proxy that checks who gets in.
 
 On a network, Synapse won't start without a password, sign-in or `SYNAPSE_NOAUTH=true`.
 
@@ -418,7 +418,7 @@ version, and nothing about your servers.
   `127.0.0.1`: everyone who reaches the proxy gets in without a password.
 - Leave `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` off. It only works on your own computer.
 
-[Security](docs/SECURITY.md) explains what Synapse checks.
+[Security](https://github.com/dinglebear-ai/synapse/blob/main/docs/SECURITY.md) explains what Synapse checks.
 
 ## Run it all the time
 
@@ -548,11 +548,11 @@ REST shim     (src/api.rs)          POST /v1/synapse -> service -> JSON
 
 Your AI app, the command line and the web address use the same service, so they follow the
 same rules. `src/actions/operations.rs` is the list of everything Synapse can do. [Where
-things are](docs/ARCHITECTURE.md) has more.
+things are](https://github.com/dinglebear-ai/synapse/blob/main/docs/ARCHITECTURE.md) has more.
 
 The server answers at `/mcp`, where AI apps connect. `/v1/synapse` is for scripts, and knows 14
 of the 59 actions. Open `http://127.0.0.1:40080/` in a browser for a [small web
-page](docs/WEB.md).
+page](https://github.com/dinglebear-ai/synapse/blob/main/docs/WEB.md).
 
 ## Work on the code
 
@@ -563,7 +563,7 @@ just validate-plugin
 npm --prefix packages/synapse-rmcp run check
 ```
 
-None of these need a server to look after. [Tests](docs/TESTING.md) says more.
+None of these need a server to look after. [Tests](https://github.com/dinglebear-ai/synapse/blob/main/docs/TESTING.md) says more.
 
 - `Cargo.toml`, `Cargo.lock`, `packages/synapse-rmcp/package.json`,
   `.release-please-manifest.json` and `server.json` must have the same version.
@@ -605,15 +605,15 @@ More MCP servers from Dinglebear:
 
 ## More docs
 
-- [All docs](docs/README.md)
-- [Get started](docs/QUICKSTART.md), step by step.
-- [Every tool](docs/API.md), with examples.
-- [Security](docs/SECURITY.md): what Synapse checks, and what you should.
-- [The skill](plugins/synapse/skills/synapse/SKILL.md) that teaches an assistant to use it.
+- [All docs](https://github.com/dinglebear-ai/synapse/blob/main/docs/README.md)
+- [Get started](https://github.com/dinglebear-ai/synapse/blob/main/docs/QUICKSTART.md), step by step.
+- [Every tool](https://github.com/dinglebear-ai/synapse/blob/main/docs/API.md), with examples.
+- [Security](https://github.com/dinglebear-ai/synapse/blob/main/docs/SECURITY.md): what Synapse checks, and what you should.
+- [The skill](https://github.com/dinglebear-ai/synapse/blob/main/plugins/synapse/skills/synapse/SKILL.md) that teaches an assistant to use it.
 
 ## License
 
-The parts written by Dinglebear are licensed under [AGPL-3.0-only](LICENSE). If your
+The parts written by Dinglebear are licensed under [AGPL-3.0-only](https://github.com/dinglebear-ai/synapse/blob/main/LICENSE). If your
 organization needs other terms, you can get a separate commercial license. Code from
 others keeps its own license. See
 [LICENSING.md](https://github.com/dinglebear-ai/synapse/blob/main/LICENSING.md).
