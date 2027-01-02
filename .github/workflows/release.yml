@@ -234,13 +234,9 @@ jobs:
           ref: ${{ needs.release-meta.outputs.tag_sha }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-
-      - name: Validate npm publication identity
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm whoami >/dev/null
+          # Node 24 ships npm 11, which can sign in to npm through GitHub
+          # (trusted publishing), so no npm token is needed.
+          node-version: 24
 
       - name: Verify npm package version matches release tag
         id: npm-version
@@ -279,8 +275,6 @@ jobs:
 
       - name: Publish npm package
         if: steps.published.outputs.exists == 'false'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public ./packages/synapse-rmcp
 
       - name: Smoke published npm launcher

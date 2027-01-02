@@ -39,10 +39,33 @@ COPY apps/web/ ./
 RUN pnpm build
 
 # ── Stage 2: Docker CLI runtime assets ────────────────────────────────────────
-# Compose operations intentionally use the official Docker CLI and Compose
-# plugin. Copying them from the CLI image avoids installing a daemon in Synapse.
-# docker:cli, resolved 2026-07-27
-FROM docker@sha256:be132a9f282288de4afaf63379dff75711fda0147c6b72a9df44e51841402144 AS docker-cli
+# Compose operations intentionally use the official Docker CLI. Copying it from
+# the CLI image avoids installing a daemon in Synapse.
+# docker:cli, resolved 2027-01-02
+FROM docker@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
+
+# The Compose and Buildx plugins are built here from Docker's own release tags.
+# The newest official binaries (Compose 5.8.1, Buildx 0.39.1) contain Go and Go
+# libraries with known, fixed security problems, which the release scan refuses.
+# Go back to copying the plugins from docker:cli once its own copies pass.
+# golang:1.27.5-bookworm, resolved 2027-01-02
+FROM golang@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS docker-plugins
+
+ENV CGO_ENABLED=0 GOFLAGS=-mod=mod
+RUN set -eu; \
+    git init -q /src/compose; cd /src/compose; \
+    git fetch -q --depth 1 https://github.com/docker/compose 60046ef6022f64924562cb01806aaee0353ea5a1; \
+    git checkout -q FETCH_HEAD; \
+    go get golang.org/x/net@v0.64.0; \
+    go build -trimpath -ldflags "-s -w -X github.com/docker/compose/v5/internal.Version=v5.8.1" \
+      -o /out/docker-compose ./cmd
+RUN set -eu; \
+    git init -q /src/buildx; cd /src/buildx; \
+    git fetch -q --depth 1 https://github.com/docker/buildx 334b63fe2bb0f0e89a8fd067704a0d113f57ec25; \
+    git checkout -q FETCH_HEAD; \
+    go get golang.org/x/net@v0.64.0 github.com/moby/go-archive@v0.3.0; \
+    go build -trimpath -ldflags "-s -w -X github.com/docker/buildx/version.Package=github.com/docker/buildx -X github.com/docker/buildx/version.Version=v0.39.1 -X github.com/docker/buildx/version.Revision=334b63fe2bb0f0e89a8fd067704a0d113f57ec25" \
+      -o /out/docker-buildx ./cmd/buildx
 
 # ── Stage 3: Builder ──────────────────────────────────────────────────────────
 # DIGEST-PIN: Refresh with:
@@ -89,8 +112,8 @@ RUN --mount=type=cache,id=synapse-cargo-registry,target=/usr/local/cargo/registr
 #   docker inspect --format '{{index .RepoDigests 0}}' debian:bookworm-slim
 # Then replace the tag below with:
 #   FROM debian@sha256:<digest>  # debian:bookworm-slim YYYY-MM-DD
-# debian:bookworm-slim, resolved 2026-07-27
-FROM debian@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
+# debian:bookworm-slim, resolved 2027-01-02
+FROM debian@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 # Install runtime dependencies:
 #   ca-certificates — TLS certificate verification for outbound HTTPS calls
@@ -116,7 +139,7 @@ RUN apt-get update && \
 # Flux Compose invokes `docker compose`; Scout's descriptor-confined remote
 # wrappers use Python 3. Copy only the CLI and its plugins, never the daemon.
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --from=docker-plugins /out/ /usr/local/libexec/docker/cli-plugins/
 
 # TEMPLATE: Replace "example" with your binary name in both COPY and target path.
 COPY --from=builder /usr/local/bin/synapse /usr/local/bin/synapse

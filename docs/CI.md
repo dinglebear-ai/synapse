@@ -56,10 +56,14 @@ changes in a pull request with the new version. Merging that does the rest:
 1. release-please makes the version tag and a draft release.
 2. `release.yml` builds the programs, signs off where they came from, and adds them to the draft
    with their checksums. Once all are there, it publishes the release.
-3. It publishes the npm package and tries it.
+3. It publishes the npm package and tries it. npm trusts this workflow by name, through the trusted
+   publisher set for `@dinglebear/synapse` (repository `dinglebear-ai/synapse`, workflow
+   `release.yml`), so there is no npm token.
 4. Then it sends the entry to the MCP registry.
 
-`docker-publish.yml` builds the image from the same tag. Never move a tag.
+`docker-publish.yml` builds the image from the same tag. It refuses an image with a serious security
+problem that already has a fix. `ci.yml` runs the same scan: it only shows the problems on most pull
+requests, and stops a release pull request. Never move a tag.
 
 Each release has these files, each with a `.sha256` beside it:
 
