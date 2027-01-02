@@ -190,7 +190,7 @@ impl Trouble {
 
 /// Runs on the server. Its arguments are what to do, the allowed folder, the way
 /// from there, and a limit.
-const PROGRAM: &str = r#"import errno, json, os, signal, stat, sys
+pub(super) const PROGRAM: &str = r#"import errno, json, os, signal, stat, sys
 signal.alarm(25)
 what, root, rel, limit = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 # A folder on the way only has to let others through, not to be listed.
@@ -252,13 +252,17 @@ def main():
         return say({'entries': entries, 'unnamed': unnamed, 'truncated': truncated})
     if not stat.S_ISREG(it.st_mode):
         return say({'trouble': 'kind'})
-    say(seen(it))
+    # What was seen is only said once all of it is read: nobody looks for an error behind it.
+    read = []
     left = limit if it.st_size < limit else 0
     while left > 0:
         data = os.read(fd, min(left, 1 << 20))
         if not data:
             break
         left -= len(data)
+        read.append(data)
+    say(seen(it))
+    for data in read:
         sys.stdout.buffer.write(data)
 try:
     main()

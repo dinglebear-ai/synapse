@@ -222,6 +222,24 @@ async fn a_file_is_read_whole_and_changes_its_revision() {
     }
 }
 
+#[test]
+fn a_disk_that_fails_halfway_gives_no_half_file() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("x.txt"), "hello").unwrap();
+    // The second read fails.
+    let failing = "import os\nreal, count = os.read, [0]\ndef read(fd, size):\n    count[0] += 1\n    if count[0] > 1:\n        raise OSError(5, 'Input/output error')\n    return real(fd, size)\nos.read = read\n";
+    let done = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(format!("{failing}{}", disk::PROGRAM))
+        .args(["read", dir.path().to_str().unwrap(), "./x.txt", "100"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&done.stdout),
+        "{\"trouble\": \"Input/output error\"}\n"
+    );
+}
+
 #[tokio::test]
 async fn nothing_outside_the_allowed_folder_is_reached() {
     let dir = tempfile::tempdir().unwrap();
