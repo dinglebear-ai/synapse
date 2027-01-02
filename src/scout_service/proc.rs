@@ -85,7 +85,9 @@ pub async fn ps(
     // One more than asked for, to know whether there are more.
     let keep = limit.saturating_add(1).to_string();
     let args = [
-        "LC_ALL=C",
+        // In the C locale, ps replaces every letter outside ASCII, and a search
+        // for one finds nothing. A host without this locale uses C.
+        "LC_ALL=C.UTF-8",
         "awk",
         FILTER_PS_AWK,
         command,

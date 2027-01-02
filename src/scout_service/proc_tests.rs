@@ -209,3 +209,25 @@ fn ps_lists_this_process_by_default() {
         "{value}"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn ps_finds_a_process_by_letters_outside_ascii() {
+    let name = format!("café-worker-{}", std::process::id());
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "read line", &name])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let value = tokio::runtime::Runtime::new().unwrap().block_on(super::ps(
+        &HostConfig::local(),
+        &NoopExec,
+        None,
+        Some(&name),
+        None,
+        None,
+    ));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(value.unwrap()["rows"].as_array().unwrap().len(), 1);
+}
