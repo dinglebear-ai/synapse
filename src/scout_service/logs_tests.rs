@@ -472,7 +472,7 @@ fn awk_drops_the_oldest_lines_when_there_is_too_much_text() {
 
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("log");
-    for (filler, wide) in [("x", 160), ("é", 80)] {
+    for (filler, wide) in [("x", 160), ("\u{e9}", 80)] {
         let text: String = (1..=500)
             .map(|n| format!("{n:04} {}\n", filler.repeat(wide)))
             .collect();
