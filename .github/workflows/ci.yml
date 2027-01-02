@@ -342,6 +342,18 @@ jobs:
           docker run --rm synapse2:ci docker compose version
           docker run --rm synapse2:ci python3 --version
 
+      # docker-publish.yml refuses an image with these problems. Show them here
+      # first, and stop a release pull request before its tag exists.
+      - name: Scan for security problems that have a fix
+        continue-on-error: ${{ !startsWith(github.head_ref, 'release-please--') }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: synapse2:ci
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+
       - name: Smoke real local Scout execution
         run: |
           set -euo pipefail
