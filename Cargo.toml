@@ -14,7 +14,7 @@ repository = "https://github.com/dinglebear-ai/synapse"
 
 [workspace.dependencies]
 rmcp = { version = "=3.17.1", default-features = false }
-schemars = "=1.2.1" # matches labby-auth schema ABI
+schemars = "=1.2.1"                                      # matches labby-auth schema ABI
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
@@ -45,7 +45,13 @@ license.workspace = true
 readme.workspace = true
 homepage.workspace = true
 repository.workspace = true
-categories = ["command-line-utilities", "virtualization", "filesystem", "network-programming", "development-tools"]
+categories = [
+  "command-line-utilities",
+  "virtualization",
+  "filesystem",
+  "network-programming",
+  "development-tools",
+]
 keywords = ["mcp", "docker", "ssh", "zfs", "homelab"]
 description = "Lets your AI app look after your servers: Docker, Compose, SSH, logs, ZFS and files."
 publish = false
@@ -93,7 +99,9 @@ time = { version = "0.3", features = ["parsing"] }
 toml = "1.2"
 
 # OAuth + JWT
-lab-auth = { git = "https://github.com/dinglebear-ai/labby.git", rev = "226ca70da9a2a464b3c2ec092019c04d641b5e34", package = "labby-auth", features = ["http-axum"] }
+lab-auth = { git = "https://github.com/dinglebear-ai/labby.git", rev = "226ca70da9a2a464b3c2ec092019c04d641b5e34", package = "labby-auth", features = [
+  "http-axum",
+] }
 url = "2"
 
 # Logging
@@ -163,7 +171,4 @@ tokio = { version = "1", features = ["test-util"] }
 bytes = "1"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
-rmcp = { workspace = true, features = [
-  "client",
-  "transport-child-process",
-] }
+rmcp = { workspace = true, features = ["client", "transport-child-process"] }

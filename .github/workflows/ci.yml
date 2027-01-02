@@ -33,61 +33,21 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  # ── fmt: cargo fmt --check ──────────────────────────────────────────────────
-  fmt:
-    name: Format
-    runs-on: ci-pool-rust
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Install Rust and kache
-        uses: ./.github/actions/setup-rust-kache
-        with:
-          toolchain: 1.99.1
-          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
-          components: rustfmt
-
-      - name: cargo fmt --check
-        run: cargo fmt --all -- --check
-
-  # ── clippy: zero warnings ────────────────────────────────────────────────────
-  clippy:
-    name: Clippy
-    runs-on: ci-pool-rust
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Install Rust and kache
-        uses: ./.github/actions/setup-rust-kache
-        with:
-          toolchain: 1.99.1
-          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
-          components: clippy
-
-      - name: cargo clippy -- -D warnings
-        run: cargo clippy --all-targets -- -D warnings
-
-  # ── test: cargo nextest run --profile ci ─────────────────────────────────────
-  test:
-    name: Test
-    runs-on: ci-pool-rust
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Install Rust and kache
-        uses: ./.github/actions/setup-rust-kache
-        with:
-          toolchain: 1.99.1
-          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
-
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0 # cargo-nextest
-
-      - name: cargo nextest run --profile ci
-        run: cargo nextest run --profile ci
+  # Format, MSRV check, lint and tests in one job: the Rust runners are few, and
+  # each extra job waits in their queue. rust-toolchain.toml pins the MSRV.
+  rust:
+    name: Rust
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/fast-rust.yml@6671208769f8bfeccb76f17b8adf23ce21a92e54
+    with:
+      tools: nextest
+      check-command: |
+        cargo check --all-targets --locked
+        cargo test --no-run --all-targets --locked
+      clippy-command: cargo clippy --all-targets -- -D warnings
+      test-command: cargo nextest run --profile ci
+      timeout-minutes: 45
 
   macos-arm64:
     name: Native macOS ARM64
@@ -262,27 +222,13 @@ jobs:
       - name: pnpm build
         run: pnpm build
 
-  # ── toml: taplo check ─────────────────────────────────────────────────────────
   toml:
     name: TOML Format
-    runs-on: ci-pool-ops
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      # Fails when Cargo.toml, package.json, server.json and friends disagree
-      # on the version. Previously reachable only by hand, which is how a
-      # sibling repo sat seven releases out of sync unnoticed.
-      - name: Check version sync
-        run: bash scripts/check-version-sync.sh
-
-      - name: Install taplo
-        uses: taiki-e/install-action@41049aa56687c35e0afa74eed4f09cec4f9afabf # v2.85.2
-        with:
-          tool: taplo
-
-      - name: taplo check
-        run: taplo check
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/toml-format.yml@6671208769f8bfeccb76f17b8adf23ce21a92e54
+    with:
+      setup-command: bash scripts/check-version-sync.sh
 
   # ── template: generated docs, plugin layout, coupled files ───────────────────
   template:
@@ -339,43 +285,31 @@ jobs:
       - name: ASCII hygiene
         run: bash scripts/run-ascii-check.sh
 
-  # ── deny: dependency advisories, licenses, bans, sources ─────────────────────
   audit:
     name: Cargo Deny
-    runs-on: ci-pool-rust
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-
-      - name: Install Rust and kache
-        uses: ./.github/actions/setup-rust-kache
-        with:
-          toolchain: 1.99.1
-          s3-endpoint: ${{ vars.KACHE_S3_ENDPOINT }}
-
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@95cc2373c3f00275e315c306e56fef1c7a8854c0
-        with:
-          tool: cargo-deny
-
-      - name: cargo deny check
-        run: cargo deny --all-features check
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/rust-security.yml@6671208769f8bfeccb76f17b8adf23ce21a92e54
+    with:
+      runner-labels-json: '"ci-pool-ops"'
+      command: cargo deny --all-features check
+      timeout-minutes: 20
 
   npm:
     name: npm launcher
-    runs-on: ci-pool-typescript
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
-      - name: Test npm launcher
-        run: npm test --prefix packages/synapse-rmcp
-      - name: Check npm launcher syntax
-        run: npm run check --prefix packages/synapse-rmcp
-      - name: Dry-run npm package
-        run: npm pack --dry-run --json ./packages/synapse-rmcp
+    permissions:
+      contents: read
+    uses: dinglebear-ai/workflows/.github/workflows/fast-node.yml@6671208769f8bfeccb76f17b8adf23ce21a92e54
+    with:
+      enable-cache: false
+      install-command: "true"
+      audit-command: ""
+      lint-command: ""
+      typecheck-command: ""
+      test-command: npm test --prefix packages/synapse-rmcp
+      contract-command: |
+        npm run check --prefix packages/synapse-rmcp
+        npm pack --dry-run --json ./packages/synapse-rmcp
 
   container:
     name: Container smoke
