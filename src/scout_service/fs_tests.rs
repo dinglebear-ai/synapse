@@ -568,3 +568,23 @@ impl SshExecutor for NoopExec {
         })
     }
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn local_find_goes_past_an_entry_it_cannot_open() {
+    let dir = tempfile::tempdir().unwrap();
+    // A symlink can't be opened here, like a folder without permission.
+    std::os::unix::fs::symlink("/etc", dir.path().join("a-link")).unwrap();
+    std::fs::write(dir.path().join("found.txt"), "x").unwrap();
+    let mut host = HostConfig::local();
+    host.scout_read_roots = vec![dir.path().to_string_lossy().into_owned()];
+    let root = dir.path().to_str().unwrap();
+
+    let found = super::bounded_local_find(&host, root, "*.txt", "10".into(), 10).unwrap();
+    assert_eq!(found.items, [format!("{root}/found.txt")]);
+    let tree = super::bounded_local_walk(&host, root, 5).unwrap();
+    assert!(tree.items.contains(&format!("{root}/found.txt")));
+
+    let missing = format!("{root}/nothing");
+    assert!(super::bounded_local_find(&host, &missing, "*", "10".into(), 10).is_err());
+}

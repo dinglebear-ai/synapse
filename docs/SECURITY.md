@@ -24,7 +24,8 @@ what is up to you.
 ## Connections over SSH
 
 - Synapse uses the `ssh` program and your SSH settings. It only connects to a server whose key
-  is already in `~/.ssh/known_hosts`. Connect by hand once to add it.
+  is already in `~/.ssh/known_hosts`, or in the file that your `~/.ssh/config` names for that server with
+  `UserKnownHostsFile`. Connect by hand once to add it.
 - If `known_hosts` has an entry with `*`, Synapse warns you when it starts. Such an entry
   accepts a key for many servers, so another computer could pretend to be yours. Replace it
   with one entry for each server.

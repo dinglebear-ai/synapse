@@ -27,6 +27,7 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 use super::host::HostExec;
+use crate::ssh::CommandOutput;
 
 #[cfg(test)]
 #[path = "compose_ops_tests.rs"]
@@ -75,6 +76,36 @@ fn validate_service_name(service: &str) -> Result<()> {
     Ok(())
 }
 
+/// Run a read-only Compose command, whose arguments start with [`compose_base`].
+///
+/// A project that was started from inside a container, as Arcane and Dockge do,
+/// has config files that exist only there. Docker still knows its containers,
+/// and finds them by the project's name alone.
+async fn run_read_only(
+    exec: &dyn HostExec,
+    args: &[&str],
+    config_files: &[impl AsRef<str>],
+) -> Result<CommandOutput> {
+    let out = exec.run("docker", args).await?;
+    let file_is_missing = out.exit_code != Some(0)
+        && config_files.iter().any(|file| {
+            out.stderr.contains(&format!(
+                "open {}: no such file or directory",
+                file.as_ref()
+            ))
+        });
+    if !file_is_missing {
+        return Ok(out);
+    }
+    // `compose --project-name <name>`, then a `-f <file>` for each file.
+    let name_only: Vec<&str> = args[..3]
+        .iter()
+        .chain(&args[3 + 2 * config_files.len()..])
+        .copied()
+        .collect();
+    exec.run("docker", &name_only).await
+}
+
 // ─────────────────────────────── list ─────────────────────────────────────────
 
 /// Run `docker compose ls --format json` and return the structured project list.
@@ -107,7 +138,7 @@ pub async fn status_on_host(
         validate_service_name(svc)?;
         args.extend_from_slice(&["--", svc]);
     }
-    let out = exec.run("docker", &args).await?;
+    let out = run_read_only(exec, &args, config_files).await?;
     Ok(json!({
         "host": host_name,
         "project": project_name,
@@ -283,7 +314,7 @@ pub async fn logs_on_host(
         validate_service_name(svc)?;
         args.extend_from_slice(&["--", svc.as_str()]);
     }
-    let out = exec.run("docker", &args).await?;
+    let out = run_read_only(exec, &args, config_files).await?;
     Ok(json!({
         "host": host_name,
         "project": project_name,

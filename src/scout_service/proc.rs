@@ -17,6 +17,35 @@ use crate::synapse::{HostConfig, validate_safe_path};
 /// Valid sort fields for `ps --sort`.
 const VALID_PS_SORTS: &[&str] = &["cpu", "mem", "pid", "time"];
 
+/// Runs the `ps` command in `ARGV[1]` and prints its header, then at most
+/// `ARGV[2]` processes whose user starts with `ARGV[3]` and whose line contains
+/// `ARGV[4]`, up to about 15,000 bytes. It fails when `ps` fails.
+///
+/// The exec layer keeps only the first 16 KiB of an answer, and the full list is
+/// often longer, so a filter that ran here would miss processes. A first line
+/// `[truncated]` says that processes were left out for their size. The command
+/// is always one of ours: nothing from the caller may go in there, because `awk`
+/// hands it to a shell. The filter skips that command, and its own process, which
+/// it knows by the name `synapse_ps_filter`: its arguments contain `ARGV[4]`.
+const FILTER_PS_AWK: &str = r#"BEGIN {
+  synapse_ps_filter = ARGV[1]; keep = ARGV[2] + 0; user = ARGV[3]; want = ARGV[4]
+  while ((synapse_ps_filter | getline line) > 0) {
+    if (!seen++) { header = line; continue }
+    if (index(line, "synapse_ps" "_filter") || index(line, synapse_ps_filter)) continue
+    if (user != "" && index(line, user) != 1) continue
+    if (want != "" && !index(line, want)) continue
+    if (count >= keep || cut) continue
+    size += length(line) + 1
+    if (size > 15000 && count) { cut = 1; continue }
+    rows[count++] = line
+  }
+  failed = close(synapse_ps_filter)
+  if (cut) print "[truncated]"
+  if (seen) print header
+  for (i = 0; i < count; i++) print rows[i]
+  exit (failed != 0)
+}"#;
+
 // ─── ps ──────────────────────────────────────────────────────────────────────
 
 /// List processes on `host`.
@@ -44,25 +73,45 @@ pub async fn ps(
         );
     }
 
-    // GNU ps calls the memory percentage field `%mem`; `mem` is our stable API
-    // name and is not itself a valid sort specifier.
-    let sort_key = match sort_val {
-        "mem" => "%mem",
-        other => other,
+    // `mem` is not a sort key of GNU ps, and its `cpu` is not the percentage in
+    // the %CPU column but a scheduler number that is mostly 0.
+    let command = match sort_val {
+        "mem" => "ps aux --sort -%mem",
+        "pid" => "ps aux --sort -pid",
+        "time" => "ps aux --sort -time",
+        _ => "ps aux --sort -%cpu",
     };
-    let sort_arg = format!("-{sort_key}");
-    let args = &["aux", "--sort", sort_arg.as_str()];
+    let limit = limit.unwrap_or(50) as usize;
+    // One more than asked for, to know whether there are more.
+    let keep = limit.saturating_add(1).to_string();
+    let args = [
+        // In the C locale, ps replaces every letter outside ASCII, and a search
+        // for one finds nothing. A host without this locale uses C.
+        "LC_ALL=C.UTF-8",
+        "awk",
+        FILTER_PS_AWK,
+        command,
+        &keep,
+        user.unwrap_or(""),
+        grep.unwrap_or(""),
+    ];
 
     let output = if is_local_host(host) {
-        LocalExec.run("ps", args).await?
+        LocalExec.run("env", &args).await?
     } else {
-        RemoteExec { executor, host }.run("ps", args).await?
+        RemoteExec { executor, host }.run("env", &args).await?
     };
 
     let output = output.require_success(&format!("ps on {}", host.name))?;
 
-    let (raw, transport_truncated) = complete_ps_lines(&output.stdout);
-    let limit = limit.unwrap_or(50) as usize;
+    let (raw, mut transport_truncated) = complete_ps_lines(&output.stdout);
+    let raw = match raw.strip_prefix("[truncated]\n") {
+        Some(rest) => {
+            transport_truncated = true;
+            rest
+        }
+        None => raw,
+    };
 
     // Parse: header line + data lines.
     let mut lines: Vec<&str> = raw.lines().collect();
@@ -71,7 +120,7 @@ pub async fn ps(
         lines.remove(0);
     }
 
-    // Apply user prefix filter first, then grep substring filter.
+    // The host has already applied these; they cost nothing to check again.
     if let Some(u) = user {
         lines.retain(|l| l.starts_with(u));
     }

@@ -87,7 +87,10 @@ fn control_dir() -> Result<std::path::PathBuf> {
 
 /// Build the SSH destination string (`[user@]host`) and apply config to the
 /// builder. `ssh_port`/`ssh_config_path` override `~/.ssh/config` defaults.
-fn configure_builder(host: &HostConfig) -> Result<(SessionBuilder, String)> {
+///
+/// `own_known_hosts` says that the SSH config names known-hosts files for this
+/// host. They are then left alone, because an option given here would win.
+fn configure_builder(host: &HostConfig, own_known_hosts: bool) -> Result<(SessionBuilder, String)> {
     let ctrl_dir = control_dir()?;
 
     let mut builder = SessionBuilder::default();
@@ -112,7 +115,7 @@ fn configure_builder(host: &HostConfig) -> Result<(SessionBuilder, String)> {
         let known_hosts = std::path::Path::new(cfg)
             .parent()
             .map(|dir| dir.join("known_hosts"));
-        if let Some(path) = known_hosts {
+        if let Some(path) = known_hosts.filter(|_| !own_known_hosts) {
             builder.user_known_hosts_file(path);
         }
     }
@@ -126,14 +129,53 @@ fn configure_builder(host: &HostConfig) -> Result<(SessionBuilder, String)> {
     Ok((builder, destination))
 }
 
+/// Does the SSH config at `config` set `UserKnownHostsFile` for `alias`?
+///
+/// `ssh -G` prints the settings that `ssh` would use, so `Match` and `Include`
+/// count too. When it can't be asked, the answer is no.
+async fn names_known_hosts(config: &str, alias: &str) -> bool {
+    let output = tokio::process::Command::new("ssh")
+        .args(["-G", "-F", config, "--", alias])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await;
+    output.is_ok_and(|output| {
+        output.status.success() && sets_known_hosts(&String::from_utf8_lossy(&output.stdout))
+    })
+}
+
+/// Read the answer of `ssh -G`. Without a setting, it names OpenSSH's default
+/// pair, `~/.ssh/known_hosts` and `~/.ssh/known_hosts2`.
+pub(super) fn sets_known_hosts(settings: &str) -> bool {
+    settings
+        .lines()
+        .find_map(|line| line.strip_prefix("userknownhostsfile "))
+        .is_some_and(|files| {
+            let files: Vec<&str> = files.split_whitespace().collect();
+            !matches!(files[..], [first, second]
+                if first.ends_with("/.ssh/known_hosts") && second.ends_with("/.ssh/known_hosts2"))
+        })
+}
+
 /// Connect to `host` with the locked 5s outer timeout. Honors the builder
 /// `ConnectTimeout` too, but the outer `tokio::time::timeout` is authoritative.
 pub(crate) async fn connect(host: &HostConfig) -> Result<Session> {
-    let (builder, destination) = configure_builder(host)?;
-    let fut = builder.connect(&destination);
+    let fut = async {
+        let own_known_hosts = match &host.ssh_config_path {
+            Some(config) => names_known_hosts(config, &host.name).await,
+            None => false,
+        };
+        let (builder, destination) = configure_builder(host, own_known_hosts)?;
+        builder.connect(&destination).await.map_err(|error| {
+            // OpenSSH's own messages have line breaks in them.
+            let cause = format!("{:#}", anyhow::Error::new(error));
+            let cause = cause.split_whitespace().collect::<Vec<_>>().join(" ");
+            anyhow!("ssh connect to {} failed: {cause}", host.name)
+        })
+    };
     match tokio::time::timeout(CONNECT_TIMEOUT, fut).await {
-        Ok(Ok(session)) => Ok(session),
-        Ok(Err(e)) => Err(anyhow!("ssh connect to {} failed: {e:?}", host.name)),
+        Ok(result) => result,
         Err(_) => bail!(
             "ssh connect to {} timed out after {}s",
             host.name,

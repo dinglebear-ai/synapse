@@ -253,7 +253,12 @@ fn visit_local_tree(
     }
     *visited += 1;
     walk.items.push(path.to_string_lossy().into_owned());
-    let bound = crate::secure_path::bind_read_path(host, &path.to_string_lossy())?;
+    let bound = match crate::secure_path::bind_read_path(host, &path.to_string_lossy()) {
+        Ok(bound) => bound,
+        Err(error) if depth == 0 => return Err(error),
+        // Like `find`: an entry that can't be opened doesn't end the walk.
+        Err(_) => return Ok(()),
+    };
     if depth >= max_depth || !bound.file().metadata()?.is_dir() {
         return Ok(());
     }
@@ -292,7 +297,12 @@ fn visit_local_find(
         return Ok(());
     }
     *visited += 1;
-    let bound = crate::secure_path::bind_read_path(context.host, &path.to_string_lossy())?;
+    let bound = match crate::secure_path::bind_read_path(context.host, &path.to_string_lossy()) {
+        Ok(bound) => bound,
+        Err(error) if depth == 0 => return Err(error),
+        // Like `find`: an entry that can't be opened doesn't end the search.
+        Err(_) => return Ok(()),
+    };
     let metadata = bound.file().metadata()?;
     if metadata.is_file()
         && glob_matches(

@@ -427,3 +427,48 @@ async fn status_preserves_project_name_and_ordered_overrides() {
         ]
     );
 }
+
+/// Docker answers only when it isn't pointed at a config file it can't open.
+struct FileMissing(Mutex<Vec<Vec<String>>>);
+
+#[async_trait::async_trait]
+impl super::super::host::HostExec for FileMissing {
+    async fn run(&self, _: &str, args: &[&str]) -> anyhow::Result<CommandOutput> {
+        self.0
+            .lock()
+            .unwrap()
+            .push(args.iter().map(|arg| arg.to_string()).collect());
+        let missing = args.contains(&"-f");
+        Ok(CommandOutput {
+            stdout: if missing { "" } else { "answer" }.to_owned(),
+            stderr: if missing {
+                "open /app/b.yaml: no such file or directory"
+            } else {
+                ""
+            }
+            .to_owned(),
+            exit_code: Some(i32::from(missing)),
+        })
+    }
+}
+
+#[tokio::test]
+async fn status_and_logs_work_without_the_config_file() {
+    let exec = FileMissing(Mutex::new(Vec::new()));
+    let files = ["/app/a.yaml", "/app/b.yaml"];
+    let status = status_on_host(&exec, HOST, "stack", &files, Some("web"))
+        .await
+        .unwrap();
+    assert_eq!(status["output"], "answer");
+    assert_eq!(status["exit_code"], 0);
+    let last = exec.0.lock().unwrap().last().unwrap().join(" ");
+    assert_eq!(last, "compose --project-name stack ps --format json -- web");
+    let logs = logs_on_host(&exec, HOST, "stack", &files, &ComposeLogOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(logs["logs"], "answer");
+
+    // Nothing that changes a stack does this.
+    let up = up_on_host(&exec, HOST, "stack", &files).await.unwrap();
+    assert_eq!(up["succeeded"], false);
+}

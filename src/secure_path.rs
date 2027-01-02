@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 #[cfg(target_os = "linux")]
-use rustix::fs::{Mode, OFlags, ResolveFlags, open, openat2};
+use rustix::fs::{Mode, OFlags, ResolveFlags, open, openat, openat2};
 
 use crate::synapse::{HostConfig, scout_allowed_read_roots, validate_scout_read_path};
 
@@ -34,6 +34,63 @@ impl BoundPath {
     }
 }
 
+/// Open `path` below `dir` without following a symlink anywhere in it.
+#[cfg(target_os = "linux")]
+fn open_beneath(
+    dir: &OwnedFd,
+    path: &Path,
+    flags: OFlags,
+    mode: Mode,
+) -> rustix::io::Result<OwnedFd> {
+    let resolve = ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+    match openat2(dir, path, flags, mode, resolve) {
+        // Some containers (LXC and Incus, for one) block openat2.
+        Err(rustix::io::Errno::NOSYS) => open_beneath_by_part(dir, path, flags, mode),
+        result => result,
+    }
+}
+
+/// What [`open_beneath`] does where the system has no `openat2`: open one part
+/// of the path at a time, each without following a symlink.
+#[cfg(target_os = "linux")]
+fn open_beneath_by_part(
+    dir: &OwnedFd,
+    path: &Path,
+    flags: OFlags,
+    mode: Mode,
+) -> rustix::io::Result<OwnedFd> {
+    use std::path::Component;
+
+    let mut parts = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(name) => parts.push(name),
+            // The same answer as openat2 gives for a path that leaves `dir`.
+            _ => return Err(rustix::io::Errno::XDEV),
+        }
+    }
+    let Some((last, parents)) = parts.split_last() else {
+        return openat(dir, ".", flags, mode);
+    };
+    let mut current: Option<OwnedFd> = None;
+    for parent in parents {
+        let next = openat(
+            current.as_ref().unwrap_or(dir),
+            *parent,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        current = Some(next);
+    }
+    openat(
+        current.as_ref().unwrap_or(dir),
+        *last,
+        flags | OFlags::NOFOLLOW,
+        mode,
+    )
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn bind_read_path(host: &HostConfig, path: &str) -> Result<BoundPath> {
     validate_scout_read_path(host, path)?;
@@ -49,28 +106,26 @@ pub(crate) fn bind_read_path(host: &HostConfig, path: &str) -> Result<BoundPath>
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    let root_fd = openat2(
+    let root_fd = open_beneath(
         &slash,
-        if root_relative.is_empty() {
+        Path::new(if root_relative.is_empty() {
             "."
         } else {
             root_relative
-        },
+        }),
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
     )?;
     let target = if target_relative.as_os_str().is_empty() {
         Path::new(".")
     } else {
         target_relative
     };
-    let fd = openat2(
+    let fd = open_beneath(
         &root_fd,
         target,
         OFlags::RDONLY | OFlags::CLOEXEC,
         Mode::empty(),
-        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
     )
     .with_context(|| format!("securely open scout path {path}"))?;
     Ok(BoundPath { file: fd.into() })
@@ -94,23 +149,21 @@ pub(crate) fn bind_write_path(host: &HostConfig, path: &str) -> Result<BoundPath
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )?;
-    let root_fd = openat2(
+    let root_fd = open_beneath(
         &slash,
-        if root_relative.is_empty() {
+        Path::new(if root_relative.is_empty() {
             "."
         } else {
             root_relative
-        },
+        }),
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
     )?;
-    let fd = openat2(
+    let fd = open_beneath(
         &root_fd,
         target_relative,
         OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::CLOEXEC | OFlags::NOFOLLOW,
         Mode::RUSR | Mode::WUSR,
-        ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS,
     )
     .with_context(|| format!("securely open scout destination {path}"))?;
     Ok(BoundPath { file: fd.into() })

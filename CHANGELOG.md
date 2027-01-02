@@ -61,6 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Synapse connects to servers whose keys are in a file that your `~/.ssh/config` names with `UserKnownHostsFile`. It ignored that setting and refused them.
+- `scout_ps` really sorts by CPU, and `grep` and `user` search every process. They searched only the first 16 KB of the list.
+- `scout_find` and folder listings go on when they can't open one of the entries.
+- `compose status` and `logs` work for stacks that Arcane, Dockge or another container started, whose files aren't on the server itself.
+- Reading files on Synapse's own computer works in LXC and Incus containers.
+- Errors say what caused them. When Synapse can't reach Docker on a server, the message says what to check.
+- `flux_host_doctor` no longer says "API ?", and the help for `dmesg` no longer suggests `sudo` through `scout exec`, which is never allowed.
 - The normal (text) answers for `docker df`, `images`, `networks` and `volumes`, `host status`, `resources` and `ports`, and `compose list`, `status`, `up`, `down` and `restart` show the real result. They said "Docker unavailable", "Offline" or 0 even when everything worked, and hid why a Compose command failed.
 - `flux_host_ports` lists the ports of your containers. It was always empty. `flux_container_list` now has a `ports` list too.
 - `scout_logs_dmesg` works. It used an option that `dmesg` doesn't have.
