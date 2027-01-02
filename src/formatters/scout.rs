@@ -358,6 +358,13 @@ pub fn render_scout_diff_markdown(data: &Value) -> String {
 
 fn render_log_markdown(title: &str, data: &Value) -> String {
     let host = str_field(data, "host");
+    if data.get("error").is_some() {
+        return format!(
+            "{title}: {host}\n\n✗ {}\n{}",
+            str_field(data, "message").trim(),
+            str_field(data, "help")
+        );
+    }
     let lines_requested = data
         .get("lines_requested")
         .or_else(|| data.get("lines"))
@@ -373,12 +380,13 @@ fn render_log_markdown(title: &str, data: &Value) -> String {
         .or_else(|| data.get("grep"))
         .and_then(|v| v.as_str());
     let timestamp = format_timestamp();
-    let truncated = data
-        .get("truncated")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    // A line of its own says that the log was cut for its size.
+    let truncated = logs.lines().any(|line| line == "[truncated]");
 
-    let actual_lines = logs.lines().filter(|l| !l.trim().is_empty()).count();
+    let actual_lines = logs
+        .lines()
+        .filter(|line| !line.trim().is_empty() && *line != "[truncated]")
+        .count();
     let filter_part = grep_filter
         .map(|f| format!(" | Filter: {f}"))
         .unwrap_or_default();

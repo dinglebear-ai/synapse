@@ -61,6 +61,9 @@ pub async fn run_local_command(
     command
         .args(args)
         .kill_on_drop(true)
+        // Over stdio MCP, our stdin carries the client's messages. A command
+        // that reads stdin must not take them, or wait for input forever.
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(dir) = current_dir {

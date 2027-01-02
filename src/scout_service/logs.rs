@@ -7,11 +7,11 @@
 //!
 //! # Command shapes (mirrors synapse-mcp scout-logs.ts)
 //!
-//! - `syslog`  → `tail -n <lines> /var/log/syslog` (fallback: `/var/log/messages`)
+//! - `syslog`  → the newest lines of `tail -n <lines> /var/log/syslog` (fallback: `/var/log/messages`)
 //! - `journal` → `journalctl -n <lines> --no-pager [-u <unit>] [-p <priority>]
 //!                             [--since <since>] [--until <until>]`
-//! - `dmesg`   → `dmesg --color=never --lines <n>` (permission errors → helpful message)
-//! - `auth`    → `tail -n <lines> /var/log/auth.log` (fallback: `/var/log/secure`)
+//! - `dmesg`   → the newest lines of `dmesg --color=never` (permission errors → helpful message)
+//! - `auth`    → the newest lines of `tail -n <lines> /var/log/auth.log` (fallback: `/var/log/secure`)
 //!
 //! # Security (S-H3)
 //!
@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 mod tests;
 
 use crate::flux_service::host::{HostExec, LocalExec, RemoteExec, is_local_host};
-use crate::ssh::SshExecutor;
+use crate::ssh::{CommandOutput, SshExecutor};
 use crate::synapse::HostConfig;
 
 // ─── journalctl arg validators (S-H3) ────────────────────────────────────────
@@ -138,13 +138,12 @@ pub async fn syslog(
     grep: Option<&str>,
 ) -> Result<Value> {
     let lines = lines.clamp(1, MAX_LINES);
-    let lines_s = lines.to_string();
 
     // Try /var/log/syslog first, fall back to /var/log/messages.
     let output = run_tail_with_fallback(
         host,
         executor,
-        &lines_s,
+        lines,
         "/var/log/syslog",
         "/var/log/messages",
     )
@@ -245,20 +244,70 @@ pub async fn journal(
 
 // ─── dmesg ───────────────────────────────────────────────────────────────────
 
+/// Reads the log the command `ARGV[1]` prints, and prints its newest lines: at
+/// most `ARGV[2]`, only those that contain `ARGV[3]`, and about 15,000 bytes.
+/// It fails when the command fails.
+///
+/// The exec layer keeps the *first* 16 KiB of an answer, which are the oldest
+/// lines, so the cut has to happen on the host. A first line `[truncated]` says
+/// that older lines were left out for their size. The command is always one of
+/// ours with a number in it: nothing from the caller may go in there, because
+/// `awk` hands it to a shell. Everything is in `BEGIN`, so `awk` never opens its
+/// arguments as files.
+const NEWEST_LINES_AWK: &str = r#"BEGIN {
+  command = ARGV[1]; keep = ARGV[2] + 0; want = ARGV[3]; seen = 0
+  while ((command | getline line) > 0)
+    if (want == "" || index(line, want)) kept[seen++ % keep] = line
+  failed = close(command)
+  oldest = (seen > keep ? seen - keep : 0)
+  size = 0
+  for (first = seen; first > oldest; first--) {
+    size += length(kept[(first - 1) % keep]) + 1
+    if (size > 15000 && first < seen) break
+  }
+  if (first > oldest) print "[truncated]"
+  for (i = first; i < seen; i++) print kept[i % keep]
+  exit (failed != 0)
+}"#;
+
+/// Run one of our own log commands on `host` and return its newest lines.
+async fn newest_lines(
+    host: &HostConfig,
+    executor: &dyn SshExecutor,
+    command: &str,
+    lines: u32,
+    grep: Option<&str>,
+) -> Result<CommandOutput> {
+    let lines = lines.to_string();
+    // LC_ALL=C: count bytes, and take any byte in a log as it is.
+    let args = [
+        "LC_ALL=C",
+        "awk",
+        NEWEST_LINES_AWK,
+        command,
+        &lines,
+        grep.unwrap_or(""),
+    ];
+    let mut out = if is_local_host(host) {
+        LocalExec.run("env", &args).await?
+    } else {
+        RemoteExec { executor, host }.run("env", &args).await?
+    };
+    // The awk of BSD and macOS doesn't report that the command failed. An
+    // answer with nothing but an error message is a failure there too.
+    if out.exit_code == Some(0) && out.stdout.is_empty() && !out.stderr.trim().is_empty() {
+        out.exit_code = Some(1);
+    }
+    Ok(out)
+}
+
 /// Read the kernel ring buffer via `dmesg --color=never`.
 ///
 /// Permission errors (kernel 3.5+ restriction) are caught and returned as a
 /// structured help message rather than hard-failing.
-/// Grep + tail are applied locally after retrieval.
 ///
-/// # Volume reduction (P-M7)
-///
-/// `dmesg` can produce ~512 KB over SSH. We reduce transfer volume by passing
-/// a generous line cap through the `--lines` flag (supported on util-linux
-/// 2.21+); older `dmesg` versions ignore `--lines` gracefully (they produce the
-/// full buffer) and the local tail still applies. `dmesg | tail -n` would
-/// require shell composition, which violates the execvp invariant, so this is a
-/// best-effort size reduction, not a hard cap at the exec layer.
+/// `dmesg` can't limit its own output (util-linux has no `--lines`), so
+/// [`NEWEST_LINES_AWK`] does.
 pub async fn dmesg(
     host: &HostConfig,
     executor: &dyn SshExecutor,
@@ -266,21 +315,7 @@ pub async fn dmesg(
     grep: Option<&str>,
 ) -> Result<Value> {
     let lines = lines.clamp(1, MAX_LINES);
-    // Fetch slightly more than requested so local grep-then-tail semantics
-    // match what the caller expects. Multiply by 4 as a generous margin for
-    // grep pre-filtering; cap at 2 × MAX_LINES to avoid unbounded over-fetch.
-    let fetch_lines = (lines.saturating_mul(4)).min(MAX_LINES * 2);
-    let fetch_lines_s = fetch_lines.to_string();
-
-    // --lines caps the ring-buffer entries at the source when available
-    // (util-linux 2.21+). Passed as argv arguments (execvp-safe, no shell).
-    let args: Vec<&str> = vec!["--color=never", "--lines", &fetch_lines_s];
-
-    let run_result = if is_local_host(host) {
-        LocalExec.run("dmesg", &args).await
-    } else {
-        RemoteExec { executor, host }.run("dmesg", &args).await
-    };
+    let run_result = newest_lines(host, executor, "dmesg --color=never", lines, grep).await;
 
     match run_result {
         Err(e) => {
@@ -349,12 +384,11 @@ pub async fn auth(
     grep: Option<&str>,
 ) -> Result<Value> {
     let lines = lines.clamp(1, MAX_LINES);
-    let lines_s = lines.to_string();
 
     let output = run_tail_with_fallback(
         host,
         executor,
-        &lines_s,
+        lines,
         "/var/log/auth.log",
         "/var/log/secure",
     )
@@ -372,23 +406,17 @@ pub async fn auth(
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
-/// Run `tail -n <lines> <primary>`, falling back to `tail -n <lines> <fallback>`
-/// if the primary path fails with a "not found" or "no such file" error.
+/// Return the newest lines of the log `primary`, or of `fallback` if there is no
+/// such file. Both paths are our own, never the caller's.
 async fn run_tail_with_fallback(
     host: &HostConfig,
     executor: &dyn SshExecutor,
-    lines: &str,
-    primary: &str,
-    fallback: &str,
+    lines: u32,
+    primary: &'static str,
+    fallback: &'static str,
 ) -> Result<String> {
-    let args_primary = &["-n", lines, primary];
-    let primary_result = if is_local_host(host) {
-        LocalExec.run("tail", args_primary).await
-    } else {
-        RemoteExec { executor, host }
-            .run("tail", args_primary)
-            .await
-    };
+    let command = format!("tail -n {lines} {primary}");
+    let primary_result = newest_lines(host, executor, &command, lines, None).await;
 
     match primary_result {
         Ok(out) if out.exit_code == Some(0) => return Ok(out.stdout),
@@ -416,14 +444,8 @@ async fn run_tail_with_fallback(
     }
 
     // Fallback path
-    let args_fallback = &["-n", lines, fallback];
-    let out = if is_local_host(host) {
-        LocalExec.run("tail", args_fallback).await?
-    } else {
-        RemoteExec { executor, host }
-            .run("tail", args_fallback)
-            .await?
-    };
+    let command = format!("tail -n {lines} {fallback}");
+    let out = newest_lines(host, executor, &command, lines, None).await?;
     if !out.success() {
         bail!(
             "tail fallback failed for {fallback} on {} (exit {:?}): {}",
@@ -435,13 +457,17 @@ async fn run_tail_with_fallback(
     Ok(out.stdout)
 }
 
-/// Apply an optional grep filter locally (injection-safe).
+/// A line of its own that says some lines were left out for their size.
+const TRUNCATED_LINE: &str = "[truncated]";
+
+/// Apply an optional grep filter locally (injection-safe). The line that says
+/// the log was cut stays, or a cut answer would look complete.
 fn apply_grep(text: String, grep: Option<&str>) -> String {
     match grep {
         None | Some("") => text,
         Some(pattern) => text
             .lines()
-            .filter(|line| line.contains(pattern))
+            .filter(|line| line.contains(pattern) || *line == TRUNCATED_LINE)
             .collect::<Vec<_>>()
             .join("\n"),
     }

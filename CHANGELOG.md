@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The normal (text) answers for `docker df`, `images`, `networks` and `volumes`, `host status`, `resources` and `ports`, and `compose list`, `status`, `up`, `down` and `restart` show the real result. They said "Docker unavailable", "Offline" or 0 even when everything worked, and hid why a Compose command failed.
+- `flux_host_ports` lists the ports of your containers. It was always empty. `flux_container_list` now has a `ports` list too.
+- `scout_logs_dmesg` works. It used an option that `dmesg` doesn't have.
+- A long `dmesg`, `syslog` or `auth` log keeps its newest lines. Over 16 KB it kept the oldest, and the newest were missing.
+- A command that Synapse runs on its own computer can no longer read the messages of the app that started Synapse.
 - `setup repair` changes only its own settings in `.env`. It used to drop every other line, such as `SYNAPSE_MCP_ALLOWED_HOSTS`.
 - `setup check` no longer asks for a password when only your own computer can reach Synapse.
 - `doctor` no longer fails because `synapse` isn't in PATH. It isn't needed there with npx or Docker.

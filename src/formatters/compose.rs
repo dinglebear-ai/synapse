@@ -2,8 +2,8 @@
 //!
 //! All functions take `&serde_json::Value` and return `String` markdown.
 //!
-//! Shapes correspond to `docker compose ls --format json` and
-//! `docker compose ps --format json`.
+//! The data is what [`FluxService`](crate::flux_service::FluxService) returns from
+//! `docker compose ls`, `ps`, `up`, `down`, `restart` and `logs`.
 //!
 //! ## STYLE.md compliance
 //! - §3.1  Plain text titles
@@ -14,17 +14,41 @@
 
 use serde_json::Value;
 
-use crate::formatters::{format_timestamp, str_field, truncate};
+use crate::formatters::{format_timestamp, markdown_code_block, str_field, truncate};
+
+#[cfg(test)]
+#[path = "compose_tests.rs"]
+mod tests;
 
 // ──────────────────────────────────────────────
 // Symbols
 // ──────────────────────────────────────────────
 
-fn compose_status_symbol(status: &str) -> char {
-    match status.to_ascii_lowercase().as_str() {
+fn compose_status_symbol(state: &str) -> char {
+    match state {
         "running" => '●',
         "partial" => '◐',
         _ => '○',
+    }
+}
+
+/// Sum up the status `docker compose ls` reports, such as `running(2)` or
+/// `exited(1), running(1)`. It is empty for a project that was only found as a
+/// file, so nothing of it runs.
+fn compose_state(status: &str) -> &'static str {
+    let states: Vec<&str> = status
+        .split(',')
+        .map(|part| part.split('(').next().unwrap_or("").trim())
+        .filter(|state| !state.is_empty())
+        .collect();
+    let running = states
+        .iter()
+        .filter(|state| state.eq_ignore_ascii_case("running"))
+        .count();
+    match running {
+        0 => "stopped",
+        _ if running == states.len() => "running",
+        _ => "partial",
     }
 }
 
@@ -34,152 +58,78 @@ fn compose_status_symbol(status: &str) -> char {
 
 /// Format a list of compose projects as markdown.
 ///
-/// Expects an array of objects with `name`, `status`, `config_files` (optional),
-/// `services` (optional array of service objects).
+/// Expects `{"host", "projects": [{"name", "status", "service_count"}]}`, where
+/// `status` is what `docker compose ls` reports.
+///
+/// Sorts stopped projects first (severity-first per STYLE.md §12).
 ///
 /// # Example output
 ///
 /// ```text
-/// Docker Compose Stacks
-/// Status breakdown: running: 2, stopped: 1
-/// Legend: ● running  ○ stopped
+/// Docker Compose Stacks on nas
+/// Status breakdown: running: 1, stopped: 1
+/// As of (UTC): 11:45:30 | 02/13/2026
+/// Legend: ● running  ◐ partial  ○ stopped
 ///
-///   Stack                      Status     Services
-///   -------------------------  ---------- -------------------------
-/// ● myapp                      running    [3] web,db,redis
-/// ○ oldapp                     exited     1
+///   Stack                      Status     Containers
+///   -------------------------  ---------- ----------
+/// ○ oldapp                     stopped    —
+/// ● myapp                      running    3
 /// ```
 pub fn render_compose_list_markdown(data: &Value) -> String {
-    let projects: Vec<Value> = if let Some(arr) = data.as_array() {
-        arr.clone()
-    } else if let Some(arr) = data.get("projects").and_then(|v| v.as_array()) {
-        arr.clone()
-    } else {
-        vec![data.clone()]
-    };
-
-    let host = data.get("host").and_then(|v| v.as_str()).unwrap_or("local");
-
+    let host = str_field(data, "host");
+    let projects = data
+        .get("projects")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     if projects.is_empty() {
         return format!("Docker Compose Stacks on {host}\n\nNo compose projects found.");
     }
 
-    // Count by status
-    let running_count = projects
+    let mut rows: Vec<(&str, &Value)> = projects
         .iter()
-        .filter(|p| str_field(p, "status").eq_ignore_ascii_case("running"))
-        .count();
-    let partial_count = projects
-        .iter()
-        .filter(|p| str_field(p, "status").eq_ignore_ascii_case("partial"))
-        .count();
-    let stopped_count = projects.len() - running_count - partial_count;
-
-    let timestamp = format_timestamp();
-
-    // Build status breakdown line
-    let mut breakdown_parts: Vec<String> = Vec::new();
-    if running_count > 0 {
-        breakdown_parts.push(format!("running: {running_count}"));
-    }
-    if partial_count > 0 {
-        breakdown_parts.push(format!("partial: {partial_count}"));
-    }
-    if stopped_count > 0 {
-        breakdown_parts.push(format!("stopped: {stopped_count}"));
-    }
-    let status_breakdown = format!("Status breakdown: {}", breakdown_parts.join(", "));
-
-    // Legend for mixed states
-    let distinct_states: std::collections::HashSet<String> = projects
-        .iter()
-        .map(|p| str_field(p, "status").to_ascii_lowercase())
+        .map(|project| {
+            let status = project.get("status").and_then(Value::as_str).unwrap_or("");
+            (compose_state(status), project)
+        })
         .collect();
-    let legend = if distinct_states.len() > 1 {
-        Some("Legend: ● running  ◐ partial  ○ stopped")
-    } else {
-        None
-    };
+    rows.sort_by_key(|(state, _)| match *state {
+        "stopped" => 0u8,
+        "partial" => 1,
+        _ => 2,
+    });
 
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("Docker Compose Stacks on {host}"));
-    lines.push(status_breakdown);
-    lines.push(timestamp);
-    if let Some(leg) = legend {
-        lines.push(leg.to_owned());
+    let breakdown: Vec<String> = ["running", "partial", "stopped"]
+        .iter()
+        .filter_map(|wanted| {
+            let count = rows.iter().filter(|(state, _)| state == wanted).count();
+            (count > 0).then(|| format!("{wanted}: {count}"))
+        })
+        .collect();
+
+    let mut lines = vec![
+        format!("Docker Compose Stacks on {host}"),
+        format!("Status breakdown: {}", breakdown.join(", ")),
+        format_timestamp(),
+    ];
+    if breakdown.len() > 1 {
+        lines.push("Legend: ● running  ◐ partial  ○ stopped".to_owned());
     }
     lines.push(String::new());
-
-    // Table header
-    lines.push("  Stack                      Status     Services".to_owned());
-    lines.push("  -------------------------  ---------- -------------------------".to_owned());
-
-    // Sort: stopped first, then partial, then running (severity-first)
-    let mut sorted = projects.clone();
-    sorted.sort_by_key(
-        |p| match str_field(p, "status").to_ascii_lowercase().as_str() {
-            "running" => 2u8,
-            "partial" => 1,
-            _ => 0,
-        },
-    );
-    sorted.reverse(); // highest severity first (running → partial → stopped for compose)
-    // Actually compose is opposite: problems first. Let stopped be severity.
-    // Re-sort: stopped (0) < partial (1) < running (2) means stopped has lowest numeric, running highest.
-    // For severity-first (problems first): sort ascending (0=stopped first).
-    sorted.sort_by_key(
-        |p| match str_field(p, "status").to_ascii_lowercase().as_str() {
-            "running" => 2u8,
-            "partial" => 1,
-            _ => 0,
-        },
-    );
-
-    for p in &sorted {
-        let name = str_field(p, "name");
-        let status = str_field(p, "status").to_ascii_lowercase();
-        let symbol = compose_status_symbol(&status);
-
-        // Format services column
-        let service_count = p
-            .get("services")
-            .and_then(|v| v.as_array())
-            .map(|a| a.len())
-            .or_else(|| {
-                p.get("service_count")
-                    .and_then(|v| v.as_u64())
-                    .map(|n| n as usize)
-            })
-            .unwrap_or(0);
-
-        let service_names: Vec<String> = p
-            .get("services")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|s| s.get("name").and_then(|v| v.as_str()).map(|s| s.to_owned()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let services_display = if service_count == 0 {
-            "—".to_owned()
-        } else if !service_names.is_empty() {
-            let shown = service_names[..service_names.len().min(2)].join(",");
-            let extra = if service_count > 2 { "…" } else { "" };
-            format!("[{service_count}] {shown}{extra}")
-        } else {
-            service_count.to_string()
+    lines.push("  Stack                      Status     Containers".to_owned());
+    lines.push("  -------------------------  ---------- ----------".to_owned());
+    for (state, project) in rows {
+        let containers = match project.get("service_count").and_then(Value::as_u64) {
+            Some(count) if count > 0 => count.to_string(),
+            _ => "—".to_owned(),
         };
-
-        let name_col = truncate(name, 25);
-        let name_col = format!("{name_col:<25}");
-        let status_col = format!("{status:<10}");
-        let services_col = truncate(&services_display, 25);
-
-        lines.push(format!("{symbol} {name_col}  {status_col} {services_col}"));
+        lines.push(format!(
+            "{} {:<25}  {state:<10} {containers}",
+            compose_status_symbol(state),
+            truncate(str_field(project, "name"), 25),
+        ));
     }
-
     lines.join("\n")
 }
 
@@ -187,119 +137,122 @@ pub fn render_compose_list_markdown(data: &Value) -> String {
 // Compose status (per-project service detail)
 // ──────────────────────────────────────────────
 
-/// Format a single compose project's service status as markdown.
+/// Format the containers of one compose project as markdown.
 ///
-/// Expects an object with `name`, `status`, `services` (array).
+/// Expects `{"host", "project", "output"}`, where `output` is what
+/// `docker compose ps --format json` prints: one JSON object per line, or one
+/// array in older versions. Output that can't be read is shown as it is.
+///
+/// Sorts stopped containers first (severity-first per STYLE.md §12).
 ///
 /// # Example output
 ///
 /// ```text
-/// Compose Stack: myapp (● running)
-/// Services: 3
+/// Compose Stack: myapp on nas
+/// Containers: 2 | Running: 2
+/// As of (UTC): 11:45:30 | 02/13/2026
 ///
 ///   Service                    Status     Health     Ports
 ///   -------------------------  ---------- ---------- ---------------
 /// ● web                        running    healthy    80→80
-/// ● db                         running    healthy    —
+/// ● db                         running    —          —
 /// ```
 pub fn render_compose_status_markdown(data: &Value) -> String {
-    let name = str_field(data, "name");
-    let status = str_field(data, "status").to_ascii_lowercase();
-    let symbol = compose_status_symbol(&status);
-    let timestamp = format_timestamp();
-
-    let services: Vec<Value> = data
-        .get("services")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-
-    let title = format!("Compose Stack: {name} ({symbol} {status})");
-    let summary = format!("Services: {}", services.len());
-
-    let mut lines: Vec<String> = Vec::new();
-    lines.push(title);
-    lines.push(summary);
-    lines.push(timestamp);
-
-    if services.is_empty() {
-        lines.push(String::new());
-        lines.push("No services found.".to_owned());
-        return lines.join("\n");
+    let title = format!(
+        "Compose Stack: {} on {}",
+        str_field(data, "project"),
+        str_field(data, "host")
+    );
+    let output = data
+        .get("output")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if let Some(failure) = compose_failure(data) {
+        return format!("{title}\n{failure}");
+    }
+    if output.is_empty() {
+        return format!("{title}\n\nNo containers are running.");
     }
 
-    // Legend for mixed service states
-    let service_states: std::collections::HashSet<String> = services
+    let mut services: Vec<Value> = Vec::new();
+    let mut unreadable = false;
+    for line in output.lines().filter(|line| !line.trim().is_empty()) {
+        match serde_json::from_str(line) {
+            Ok(Value::Array(array)) => services.extend(array),
+            Ok(service @ Value::Object(_)) => services.push(service),
+            _ => unreadable = true,
+        }
+    }
+    if services.is_empty() {
+        if !unreadable {
+            return format!("{title}\n\nNo containers are running.");
+        }
+        return format!("{title}\n\n{}", markdown_code_block(None, output));
+    }
+
+    let is_running = |service: &Value| str_field(service, "State").eq_ignore_ascii_case("running");
+    services.sort_by_key(is_running);
+    let running = services
         .iter()
-        .map(|s| str_field(s, "status").to_ascii_lowercase())
-        .collect();
-    if service_states.len() > 1 {
+        .filter(|service| is_running(service))
+        .count();
+
+    let mut lines = vec![
+        title,
+        format!("Containers: {} | Running: {running}", services.len()),
+        format_timestamp(),
+    ];
+    if running > 0 && running < services.len() {
         lines.push("Legend: ● running  ○ stopped".to_owned());
     }
     lines.push(String::new());
-
-    // Table header
     lines.push("  Service                    Status     Health     Ports".to_owned());
     lines.push("  -------------------------  ---------- ---------- ---------------".to_owned());
-
-    // Sort: stopped first (severity-first)
-    let mut sorted = services.clone();
-    sorted.sort_by_key(
-        |s| match str_field(s, "status").to_ascii_lowercase().as_str() {
-            "running" => 1u8,
-            _ => 0,
-        },
-    );
-
-    for svc in &sorted {
-        let svc_name = str_field(svc, "name");
-        let svc_status = str_field(svc, "status").to_ascii_lowercase();
-        let svc_symbol = if svc_status == "running" {
-            '●'
-        } else {
-            '○'
+    for service in &services {
+        let symbol = if is_running(service) { '●' } else { '○' };
+        let health = match service.get("Health").and_then(Value::as_str) {
+            Some(health) if !health.is_empty() => health,
+            _ => "—",
         };
-        let health = svc.get("health").and_then(|v| v.as_str()).unwrap_or("—");
-
-        // Format ports
-        let ports_display = svc
-            .get("publishers")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                let port_strs: Vec<String> = arr
-                    .iter()
-                    .filter_map(|p| {
-                        let published = p
-                            .get("PublishedPort")
-                            .or_else(|| p.get("published_port"))
-                            .and_then(|v| v.as_u64())?;
-                        let target = p
-                            .get("TargetPort")
-                            .or_else(|| p.get("target_port"))
-                            .and_then(|v| v.as_u64())?;
-                        Some(format!("{published}→{target}"))
-                    })
-                    .collect();
-                if port_strs.is_empty() {
-                    "—".to_owned()
-                } else {
-                    port_strs[..port_strs.len().min(3)].join(",")
-                }
-            })
-            .unwrap_or_else(|| "—".to_owned());
-
-        let name_col = truncate(svc_name, 25);
-        let name_col = format!("{name_col:<25}");
-        let status_col = format!("{svc_status:<10}");
-        let health_col = format!("{health:<10}");
-        let ports_col = truncate(&ports_display, 15);
-
         lines.push(format!(
-            "{svc_symbol} {name_col}  {status_col} {health_col} {ports_col}"
+            "{symbol} {:<25}  {:<10} {health:<10} {}",
+            truncate(str_field(service, "Service"), 25),
+            str_field(service, "State").to_ascii_lowercase(),
+            published_ports(service),
         ));
     }
-
+    if unreadable {
+        lines.push(String::new());
+        lines.push("⚠ The list is too long, so some containers are missing.".to_owned());
+    }
     lines.join("\n")
+}
+
+/// The published ports of a service, such as `8080→80`. Docker lists a port
+/// once for IPv4 and once for IPv6, and port 0 when it isn't published.
+fn published_ports(service: &Value) -> String {
+    let mut ports: Vec<String> = Vec::new();
+    for publisher in service
+        .get("Publishers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let number = |key: &str| publisher.get(key).and_then(Value::as_u64).unwrap_or(0);
+        if number("PublishedPort") == 0 {
+            continue;
+        }
+        let port = format!("{}→{}", number("PublishedPort"), number("TargetPort"));
+        if !ports.contains(&port) {
+            ports.push(port);
+        }
+    }
+    if ports.is_empty() {
+        "—".to_owned()
+    } else {
+        ports.join(",")
+    }
 }
 
 // ──────────────────────────────────────────────
@@ -308,50 +261,57 @@ pub fn render_compose_status_markdown(data: &Value) -> String {
 
 /// Format a compose up result.
 pub fn render_compose_up_markdown(data: &Value) -> String {
-    let project = str_field(data, "project");
-    let host = str_field(data, "host");
-    let services_started = data
-        .get("services_started")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    if services_started == 0 {
-        return format!("Compose Up for {project} on {host}\nNo services started");
-    }
-    format!(
-        "Compose Up for {project} on {host}\nServices started: {services_started}\n\n● {project} ({services_started} services)"
-    )
+    render_compose_result("Compose Up", data)
 }
 
 /// Format a compose down result.
 pub fn render_compose_down_markdown(data: &Value) -> String {
-    let project = str_field(data, "project");
-    let host = str_field(data, "host");
-    let services_stopped = data
-        .get("services_stopped")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    if services_stopped == 0 {
-        return format!("Compose Down for {project} on {host}\nNo services stopped");
-    }
-    format!(
-        "Compose Down for {project} on {host}\nServices stopped: {services_stopped}\n\n○ {project} ({services_stopped} services stopped)"
-    )
+    render_compose_result("Compose Down", data)
 }
 
 /// Format a compose restart result.
 pub fn render_compose_restart_markdown(data: &Value) -> String {
-    let project = str_field(data, "project");
-    let host = str_field(data, "host");
-    let services_restarted = data
-        .get("services_restarted")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    if services_restarted == 0 {
-        return format!("Compose Restart for {project} on {host}\nNo services restarted");
-    }
+    render_compose_result("Compose Restart", data)
+}
+
+/// Say whether a compose command worked, with the last lines it printed.
+/// Compose reports its progress on stderr, also when all goes well.
+fn render_compose_result(title: &str, data: &Value) -> String {
+    let result = compose_failure(data).unwrap_or_else(|| format!("✓ Done{}", last_lines(data)));
     format!(
-        "Compose Restart for {project} on {host}\nServices restarted: {services_restarted}\n\n◐ {project} ({services_restarted} services restarted)"
+        "{title} for {} on {}\n{result}",
+        str_field(data, "project"),
+        str_field(data, "host")
     )
+}
+
+/// What went wrong, if a compose command didn't end with exit code 0. The code
+/// is null when something stopped the command.
+fn compose_failure(data: &Value) -> Option<String> {
+    let reason = match data.get("exit_code").and_then(Value::as_i64) {
+        Some(0) => return None,
+        Some(code) => format!("exit code {code}"),
+        None => "it was stopped before it was done".to_owned(),
+    };
+    Some(format!("✗ Failed ({reason}){}", last_lines(data)))
+}
+
+/// The last lines a compose command printed, in a code block after an empty
+/// line, or nothing when it printed nothing.
+fn last_lines(data: &Value) -> String {
+    const LIMIT: usize = 30;
+    let printed: Vec<&str> = ["stdout", "stderr"]
+        .iter()
+        .filter_map(|key| data.get(*key).and_then(Value::as_str))
+        .flat_map(str::lines)
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if printed.is_empty() {
+        return String::new();
+    }
+    let last = &printed[printed.len().saturating_sub(LIMIT)..];
+    format!("\n\n{}", markdown_code_block(None, &last.join("\n")))
 }
 
 /// Format compose logs as markdown.
@@ -359,6 +319,12 @@ pub fn render_compose_logs_markdown(data: &Value) -> String {
     let project = str_field(data, "project");
     let host = str_field(data, "host");
     let logs_raw = data.get("logs").and_then(|v| v.as_str()).unwrap_or("");
+    if let Some(failure) = compose_failure(data) {
+        return format!("Container Logs for {project} on {host}\n{failure}");
+    }
+    if logs_raw.is_empty() {
+        return format!("Container Logs for {project} on {host}\n\nNo logs found.");
+    }
     let log_lines: Vec<&str> = logs_raw.lines().collect();
     let timestamp = format_timestamp();
     let summary = format!(

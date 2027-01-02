@@ -121,9 +121,9 @@ impl SshExecutor for FallbackExec {
         _program: &str,
         args: &[&str],
     ) -> anyhow::Result<CommandOutput> {
-        // Check if the last arg (the log path) matches primary
-        let path_arg = args.last().copied().unwrap_or("");
-        if self.primary_fails && path_arg == self.primary_path {
+        // Check if the command reads the primary log
+        let reads_primary = args.iter().any(|arg| arg.ends_with(self.primary_path));
+        if self.primary_fails && reads_primary {
             return Ok(CommandOutput {
                 stdout: String::new(),
                 stderr: format!(
@@ -384,6 +384,120 @@ fn dmesg_returns_permission_error_gracefully() {
     assert!(result["help"].as_str().unwrap().contains("CAP_SYSLOG"));
 }
 
+/// An `awk` that ends with 0 although the command it ran failed, like the one
+/// of BSD and macOS.
+struct SilentAwkExec;
+
+#[async_trait]
+impl SshExecutor for SilentAwkExec {
+    async fn exec(
+        &self,
+        _host: &HostConfig,
+        _program: &str,
+        args: &[&str],
+    ) -> anyhow::Result<CommandOutput> {
+        let command = args[3];
+        let (stdout, stderr) = if command.ends_with("/var/log/messages") {
+            ("from messages\n", "")
+        } else if command.starts_with("dmesg") {
+            (
+                "",
+                "dmesg: read kernel buffer failed: Operation not permitted",
+            )
+        } else {
+            ("", "tail: cannot open the log: No such file or directory")
+        };
+        Ok(CommandOutput {
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+            exit_code: Some(0),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_failure_that_awk_hides_still_counts() {
+    let host = ssh_host();
+
+    let syslog = super::syslog(&host, &SilentAwkExec, 10, None)
+        .await
+        .unwrap();
+    assert_eq!(syslog["output"], "from messages");
+
+    let auth = super::auth(&host, &SilentAwkExec, 10, None).await;
+    assert!(auth.unwrap_err().to_string().contains("/var/log/secure"));
+
+    let dmesg = super::dmesg(&host, &SilentAwkExec, 10, None).await.unwrap();
+    assert_eq!(dmesg["error"], "permission_required");
+}
+
+/// Run the fixed `awk` program for real.
+#[cfg(unix)]
+fn run_awk(command: &str, lines: &str, grep: &str) -> (bool, String) {
+    let out = std::process::Command::new("env")
+        .args([
+            "LC_ALL=C",
+            "awk",
+            super::NEWEST_LINES_AWK,
+            command,
+            lines,
+            grep,
+        ])
+        .output()
+        .unwrap();
+    (out.status.success(), String::from_utf8(out.stdout).unwrap())
+}
+
+#[cfg(unix)]
+#[test]
+fn awk_keeps_the_newest_matching_lines() {
+    let log = "printf 'one\\ntwo usb\\nthree\\nfour a.b\\nfive usb\\n'";
+
+    assert_eq!(run_awk(log, "2", ""), (true, "four a.b\nfive usb\n".into()));
+    assert_eq!(
+        run_awk(log, "5", "usb"),
+        (true, "two usb\nfive usb\n".into())
+    );
+    assert_eq!(run_awk(log, "1", "usb"), (true, "five usb\n".into()));
+    assert_eq!(run_awk(log, "9", "a.b"), (true, "four a.b\n".into()));
+    assert_eq!(run_awk(log, "9", "a+b"), (true, String::new()));
+    assert_eq!(run_awk(log, "9", "--version"), (true, String::new()));
+    assert!(!run_awk("echo denied >&2; exit 1", "9", "").0);
+}
+
+#[cfg(unix)]
+#[test]
+fn awk_drops_the_oldest_lines_when_there_is_too_much_text() {
+    use crate::runtime_budget::SERVICE_TEXT_FIELD_BYTE_CAP;
+
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    for (filler, wide) in [("x", 160), ("\u{e9}", 80)] {
+        let text: String = (1..=500)
+            .map(|n| format!("{n:04} {}\n", filler.repeat(wide)))
+            .collect();
+        std::fs::write(&log, text).unwrap();
+        let (ok, out) = run_awk(&format!("cat '{}'", log.display()), "500", "");
+
+        assert!(ok);
+        assert!(out.len() < SERVICE_TEXT_FIELD_BYTE_CAP, "{}", out.len());
+        assert!(out.len() > 14_000, "{}", out.len());
+        assert!(out.starts_with("[truncated]\n"), "{}", &out[..40]);
+        assert!(out.lines().last().unwrap().starts_with("0500 "));
+        let numbers: Vec<u32> = out
+            .lines()
+            .skip(1)
+            .map(|line| line[..4].parse().unwrap())
+            .collect();
+        assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
+    // One huge line is still returned. The exec layer cuts it.
+    std::fs::write(&log, format!("old\n{}\n", "y".repeat(20_000))).unwrap();
+    let (_, out) = run_awk(&format!("cat '{}'", log.display()), "9", "");
+    assert_eq!(out.len(), "[truncated]\n".len() + 20_001);
+}
+
 // ─── auth tests ──────────────────────────────────────────────────────────────
 
 #[test]
@@ -593,6 +707,13 @@ fn apply_grep_filters_matching_lines() {
     let text = "line1 foo\nline2 bar\nline3 foo".to_owned();
     let result = super::apply_grep(text, Some("foo"));
     assert_eq!(result, "line1 foo\nline3 foo");
+}
+
+#[test]
+fn apply_grep_keeps_the_line_that_says_the_log_was_cut() {
+    let text = "[truncated]\nline2 bar\nline3 foo".to_owned();
+    let result = super::apply_grep(text, Some("foo"));
+    assert_eq!(result, "[truncated]\nline3 foo");
 }
 
 #[test]
