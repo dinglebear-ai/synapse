@@ -36,14 +36,14 @@ impl FluxService {
         let outcome = fanout(&hosts, move |h| {
             let clients = Arc::clone(&clients);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 docker::info_on_host(client.as_ref(), &h.name)
                     .await
                     .map_err(|e| {
                         if is_transport_dead(&e) {
                             clients.invalidate(&h);
                         }
-                        e.to_string()
+                        format!("{e:#}")
                     })
             }
         })
@@ -58,14 +58,14 @@ impl FluxService {
         let outcome = fanout(&hosts, move |h| {
             let clients = Arc::clone(&clients);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 docker::df_on_host(client.as_ref(), &h.name)
                     .await
                     .map_err(|e| {
                         if is_transport_dead(&e) {
                             clients.invalidate(&h);
                         }
-                        e.to_string()
+                        format!("{e:#}")
                     })
             }
         })
@@ -80,14 +80,14 @@ impl FluxService {
         let outcome = fanout(&hosts, move |h| {
             let clients = Arc::clone(&clients);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 docker::images_on_host(client.as_ref(), &h.name, dangling_only)
                     .await
                     .map_err(|e| {
                         if is_transport_dead(&e) {
                             clients.invalidate(&h);
                         }
-                        e.to_string()
+                        format!("{e:#}")
                     })
             }
         })
@@ -102,14 +102,14 @@ impl FluxService {
         let outcome = fanout(&hosts, move |h| {
             let clients = Arc::clone(&clients);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 docker::networks_on_host(client.as_ref(), &h.name)
                     .await
                     .map_err(|e| {
                         if is_transport_dead(&e) {
                             clients.invalidate(&h);
                         }
-                        e.to_string()
+                        format!("{e:#}")
                     })
             }
         })
@@ -124,14 +124,14 @@ impl FluxService {
         let outcome = fanout(&hosts, move |h| {
             let clients = Arc::clone(&clients);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 docker::volumes_on_host(client.as_ref(), &h.name)
                     .await
                     .map_err(|e| {
                         if is_transport_dead(&e) {
                             clients.invalidate(&h);
                         }
-                        e.to_string()
+                        format!("{e:#}")
                     })
             }
         })

@@ -34,7 +34,7 @@ impl SshExecutor for PsExec {
         program: &str,
         args: &[&str],
     ) -> anyhow::Result<CommandOutput> {
-        if program == "ps" && args == ["aux", "--sort", "-%mem"] {
+        if program == "env" && args.contains(&"ps aux --sort -%mem") {
             Ok(CommandOutput {
                 stdout: "USER PID %CPU %MEM\nroot 42 1.0 9.5\n".into(),
                 stderr: String::new(),
@@ -129,4 +129,79 @@ fn process_prefix_excludes_incomplete_tail_and_marker() {
     );
     assert_eq!(super::complete_ps_lines("head\nrow"), ("head\nrow", false));
     assert_eq!(super::complete_ps_lines("\n[truncated]\n"), ("", true));
+}
+
+/// Run the filter on `listing` in place of the output of `ps`.
+fn filter_ps(listing: &str, keep: &str, user: &str, want: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("ps.txt");
+    std::fs::write(&file, listing).unwrap();
+    let output = std::process::Command::new("awk")
+        .args([
+            super::FILTER_PS_AWK,
+            &format!("cat {}", file.display()),
+            keep,
+            user,
+            want,
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn ps_filter_finds_a_process_past_the_answer_limit() {
+    let mut listing = "USER PID COMMAND\n".to_owned();
+    for pid in 0..2000 {
+        listing.push_str(&format!("root {pid} /usr/bin/something --long\n"));
+    }
+    listing.push_str("www 5000 nginx: worker\nroot 5001 awk synapse_ps_filter nginx\n");
+
+    let found = filter_ps(&listing, "51", "", "nginx");
+    assert_eq!(found, "USER PID COMMAND\nwww 5000 nginx: worker\n");
+    let by_user = filter_ps(&listing, "51", "www", "");
+    assert_eq!(by_user, "USER PID COMMAND\nwww 5000 nginx: worker\n");
+}
+
+#[test]
+fn ps_filter_keeps_to_the_limits() {
+    let listing = format!(
+        "USER PID\n{}",
+        (0..100).map(|n| format!("root {n}\n")).collect::<String>()
+    );
+    assert_eq!(filter_ps(&listing, "3", "", "").lines().count(), 4);
+
+    let wide = format!("USER PID\n{}", format!("{}\n", "x".repeat(9000)).repeat(3));
+    let cut = filter_ps(&wide, "51", "", "");
+    assert!(cut.starts_with("[truncated]\nUSER PID\n"));
+    assert_eq!(cut.lines().count(), 3);
+}
+
+#[test]
+fn ps_lists_this_process_by_default() {
+    let command = std::fs::read_to_string("/proc/self/comm").unwrap_or_default();
+    if command.is_empty() {
+        return;
+    }
+    let pid = std::process::id().to_string();
+    let value = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(super::ps(
+            &HostConfig::local(),
+            &NoopExec,
+            None,
+            Some(&pid),
+            None,
+            Some(5000),
+        ))
+        .unwrap();
+    assert!(
+        value["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row.as_str().unwrap().contains(&pid)),
+        "{value}"
+    );
 }

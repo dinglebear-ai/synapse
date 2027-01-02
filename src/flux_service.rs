@@ -137,10 +137,10 @@ impl FluxService {
         let discovery = fanout(&hosts, move |h| {
             let clients = Arc::clone(&clients);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 docker::daemon_id(client.as_ref())
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("{e:#}"))
             }
         })
         .await;

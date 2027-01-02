@@ -40,14 +40,14 @@ impl FluxService {
             let ssh = Arc::clone(&ssh);
             let is_local = is_local_host(&h);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 let info_val = docker::info_on_host(client.as_ref(), &h.name)
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| format!("{e:#}"))?;
                 let containers =
                     container_read::list_on_host(client.as_ref(), &h.name, &ListFilters::default())
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| format!("{e:#}"))?;
                 let running = containers
                     .iter()
                     .filter(|c| c.get("state").and_then(Value::as_str) == Some("running"))
@@ -114,7 +114,7 @@ impl FluxService {
                 };
                 host::info_on_host(exec.as_ref(), &h.name)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("{e:#}"))
             }
         })
         .await;
@@ -138,7 +138,7 @@ impl FluxService {
                 };
                 uptime_on_host(exec.as_ref(), &h.name)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("{e:#}"))
             }
         })
         .await;
@@ -162,7 +162,7 @@ impl FluxService {
                 };
                 resources_on_host(exec.as_ref(), &h.name)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("{e:#}"))
             }
         })
         .await;
@@ -199,7 +199,7 @@ impl FluxService {
                 };
                 network_on_host(exec.as_ref(), &h.name)
                     .await
-                    .map_err(|e| e.to_string())
+                    .map_err(|e| format!("{e:#}"))
             }
         })
         .await;
@@ -301,27 +301,22 @@ impl FluxService {
                                     .and_then(|i| i.get("ServerVersion"))
                                     .and_then(Value::as_str)
                                     .unwrap_or("?");
-                                let api = info_val
-                                    .get("info")
-                                    .and_then(|i| i.get("ApiVersion"))
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("?");
                                 CheckResult {
                                     check: "docker".into(),
                                     status: CheckStatus::Pass,
-                                    detail: format!("Docker {ver} — API {api}"),
+                                    detail: format!("Docker {ver}"),
                                 }
                             }
                             Err(e) => CheckResult {
                                 check: "docker".into(),
                                 status: CheckStatus::Fail,
-                                detail: e.to_string(),
+                                detail: format!("{e:#}"),
                             },
                         },
                         Err(e) => CheckResult {
                             check: "docker".into(),
                             status: CheckStatus::Fail,
-                            detail: e.to_string(),
+                            detail: format!("{e:#}"),
                         },
                     };
                     pre_results.push(result);
@@ -353,14 +348,14 @@ impl FluxService {
                                 Err(e) => CheckResult {
                                     check: "containers".into(),
                                     status: CheckStatus::Fail,
-                                    detail: e.to_string(),
+                                    detail: format!("{e:#}"),
                                 },
                             }
                         }
                         Err(e) => CheckResult {
                             check: "containers".into(),
                             status: CheckStatus::Fail,
-                            detail: e.to_string(),
+                            detail: format!("{e:#}"),
                         },
                     };
                     pre_results.push(result);

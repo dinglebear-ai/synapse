@@ -145,7 +145,7 @@ impl FluxService {
             let filters = filters.clone();
             let needle = needle.clone();
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 let mut batch = Inventory::default();
                 container_read::visit_inventory(client.as_ref(), &h.name, &filters, |row| {
                     if needle
@@ -189,7 +189,7 @@ impl FluxService {
         let outcome = fanout(&hosts, move |h| {
             let clients = Arc::clone(&clients);
             async move {
-                let client = clients.client_for(&h).await.map_err(|e| e.to_string())?;
+                let client = clients.client_for(&h).await.map_err(|e| format!("{e:#}"))?;
                 let containers =
                     container_read::list_on_host(client.as_ref(), &h.name, &ListFilters::default())
                         .await

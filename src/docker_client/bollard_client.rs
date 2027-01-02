@@ -117,7 +117,13 @@ impl BollardClient {
         let docker = docker
             .negotiate_version()
             .await
-            .context("negotiate remote Docker API version")?;
+            .with_context(|| {
+                format!(
+                    "can't reach Docker on {}: check that it runs there and that its SSH server allows forwarding to {}",
+                    host.name,
+                    remote_socket_path(host).display()
+                )
+            })?;
         Ok(Self {
             docker,
             forward: Some(forward),

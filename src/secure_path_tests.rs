@@ -67,3 +67,40 @@ fn descriptor_write_rejects_final_symlink() {
     assert!(bind_write_path(&host, link.to_str().unwrap()).is_err());
     assert_eq!(std::fs::read_to_string(target).unwrap(), "outside");
 }
+
+#[test]
+fn opening_part_by_part_keeps_to_the_same_rules_as_openat2() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("dir")).unwrap();
+    std::fs::write(root.path().join("dir/value.txt"), "safe").unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("link")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("secret.txt"),
+        root.path().join("dir/last"),
+    )
+    .unwrap();
+    let dir: OwnedFd = std::fs::File::open(root.path()).unwrap().into();
+    let read = OFlags::RDONLY | OFlags::CLOEXEC;
+    let open = |path: &str| open_beneath_by_part(&dir, Path::new(path), read, Mode::empty());
+
+    let mut content = String::new();
+    File::from(open("dir/value.txt").unwrap())
+        .read_to_string(&mut content)
+        .unwrap();
+    assert_eq!(content, "safe");
+    assert!(open(".").is_ok());
+
+    let absolute = outside.path().join("secret.txt");
+    for path in [
+        "link/secret.txt",
+        "link",
+        "dir/last",
+        "../x",
+        "dir/../dir/value.txt",
+        absolute.to_str().unwrap(),
+    ] {
+        assert!(open(path).is_err(), "{path} must not open");
+    }
+}

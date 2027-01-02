@@ -363,7 +363,7 @@ pub async fn doctor_check_resources(exec: &dyn HostExec, host_name: &str) -> Che
         Err(e) => CheckResult {
             check: "resources".into(),
             status: CheckStatus::Fail,
-            detail: e.to_string(),
+            detail: format!("{e:#}"),
         },
     }
 }
@@ -411,7 +411,7 @@ pub async fn doctor_check_network(exec: &dyn HostExec, host_name: &str) -> Check
         Err(e) => CheckResult {
             check: "network".into(),
             status: CheckStatus::Fail,
-            detail: e.to_string(),
+            detail: format!("{e:#}"),
         },
     }
 }
@@ -432,7 +432,7 @@ pub async fn doctor_check_logs(exec: &dyn HostExec) -> CheckResult {
         Err(e) => CheckResult {
             check: "logs".into(),
             status: CheckStatus::Fail,
-            detail: e.to_string(),
+            detail: format!("{e:#}"),
         },
     }
 }
@@ -456,7 +456,7 @@ pub async fn doctor_check_processes(exec: &dyn HostExec) -> CheckResult {
         Err(e) => CheckResult {
             check: "processes".into(),
             status: CheckStatus::Fail,
-            detail: e.to_string(),
+            detail: format!("{e:#}"),
         },
     }
 }

@@ -368,7 +368,7 @@ fn permission_error_response(host: &HostConfig, raw_detail: &str) -> Value {
         "subaction": "dmesg",
         "error": "permission_required",
         "message": raw_detail,
-        "help": "dmesg requires root or CAP_SYSLOG (restricted since Linux kernel 3.5+). Options: run as root, 'sudo sysctl kernel.dmesg_restrict=0', or use 'scout exec' with sudo.",
+        "help": "dmesg requires root or CAP_SYSLOG (restricted since Linux kernel 3.5+). Connect to this host as root, or run 'sudo sysctl kernel.dmesg_restrict=0' on it.",
     })
 }
 

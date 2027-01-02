@@ -234,19 +234,19 @@ impl ServerHandler for SynapseRmcpServer {
                     Err(ErrorData::invalid_params(error.to_string(), None))
                 }
                 Err(error) => {
-                    self.state.activity.record(
-                        "mcp",
-                        &activity_action,
-                        false,
-                        Some(&error.to_string()),
-                    );
+                    // With its causes: the outermost message alone often names
+                    // only the step that failed.
+                    let message = format!("{error:#}");
+                    self.state
+                        .activity
+                        .record("mcp", &activity_action, false, Some(&message));
                     tracing::error!(
                         tool = %tool_name,
                         elapsed_ms = started.elapsed().as_millis(),
-                        error = %error,
+                        error = %message,
                         "MCP tool execution failed"
                     );
-                    Ok(tool_error_result(&activity_action, &error.to_string()))
+                    Ok(tool_error_result(&activity_action, &message))
                 }
             };
         outcome.map(Into::into)
