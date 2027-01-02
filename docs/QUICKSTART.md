@@ -1,71 +1,86 @@
 ---
-title: "synapse Quickstart"
+title: "Get started with Synapse"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# synapse Quickstart
+# Get started with Synapse
 
-This guide gets a local checkout running with loopback-only no-auth MCP HTTP,
-then exercises the current CLI and REST action surfaces.
+You need Node.js, on Linux (x64). [The README](../README.md#install-it) has other ways to
+install Synapse, and says what works on a Mac.
 
-## 1. Start local dev mode
-
-```bash
-export SYNAPSE_MCP_HOST=127.0.0.1
-export SYNAPSE_MCP_PORT=40080
-export SYNAPSE_MCP_NO_AUTH=true
-export RUST_LOG=info
-
-cargo run --locked -- serve
-```
-
-In another shell:
+## 1. See what it knows
 
 ```bash
-curl -s http://127.0.0.1:40080/health | jq .
-curl -s http://127.0.0.1:40080/status | jq .
+npx -y @dinglebear/synapse scout nodes
 ```
 
-Loopback no-auth is only for local development. Non-loopback binds require a
-bearer token or OAuth, including when deployed behind a gateway.
+This lists your servers. `local` is this computer. The others come from `~/.ssh/config`.
 
-## 2. Try the CLI
+## 2. Look around
 
 ```bash
-cargo run --locked -- flux docker info --host local
-cargo run --locked -- flux container list --host local
-cargo run --locked -- scout nodes
-cargo run --locked -- scout exec --host local --command hostname
+npx -y @dinglebear/synapse flux host resources --host local
+npx -y @dinglebear/synapse flux container list --host local
+npx -y @dinglebear/synapse scout exec --host local --command hostname
 ```
 
-Synapse loads inline or file topology first, then adds SSH-discovered hosts. It adds the built-in `local` host only if that name is absent. Inspect `scout nodes` before selecting a host: the default local host uses `/var/run/docker.sock`, while an explicitly configured host may use another protocol.
+The last one shows a warning, because it runs a command. `hostname` only shows the name of
+the computer.
 
-## 3. Try the REST action endpoint
+## 3. Try another server
+
+Connect once by hand, so that your computer knows the server's key:
 
 ```bash
-curl -s http://127.0.0.1:40080/v1/synapse \
-  -H "Content-Type: application/json" \
-  -d '{"action":"flux.docker.info","params":{"host":"local"}}' | jq .
+ssh nas
 ```
 
-REST is a thin compatibility surface. MCP and CLI are the primary supported
-interfaces.
-
-## 4. Try MCP through mcporter
+Then use the same name in Synapse:
 
 ```bash
-scripts/mcporter/test-mcp.sh
+npx -y @dinglebear/synapse flux host uptime --host nas
+npx -y @dinglebear/synapse flux container list --host nas
 ```
 
-The script starts the server, lists MCP tools/resources/prompts, and verifies
-the `flux` and `scout` tool contracts against the live HTTP endpoint.
+To let Synapse read files there, [say which folders](../README.md#add-your-servers).
 
-## 5. Verify before pushing
+## 4. Connect your AI app
+
+**On the same computer.** In Claude Code:
 
 ```bash
-cargo fmt --check
-cargo test --locked
-cargo clippy --locked -- -D warnings
-cargo build --locked --release
+claude mcp add synapse -- npx -y @dinglebear/synapse mcp
 ```
+
+In Codex:
+
+```bash
+codex mcp add synapse -- npx -y @dinglebear/synapse mcp
+```
+
+Then ask "which servers does Synapse know?".
+
+**Over the network.** Start Synapse. Without more settings it only answers this computer:
+
+```bash
+npx -y @dinglebear/synapse serve
+```
+
+In another window, check that it runs, then connect your app to
+`http://127.0.0.1:40080/mcp`:
+
+```bash
+curl -sf http://127.0.0.1:40080/health
+```
+
+This way, any program on your computer gets in without a password, and can change things.
+Never put a proxy in front of it. To let other computers in, read
+[Who can use it](../README.md#who-can-use-it) first.
+
+To keep it running, see [Run it all the time](../README.md#run-it-all-the-time).
+
+## When something is wrong
+
+`synapse doctor` checks your settings. The README lists
+[the messages you may see](../README.md#when-something-goes-wrong).

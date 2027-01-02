@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "ai.dinglebear/synapse",
   "title": "Synapse RMCP",
-  "description": "Host, Docker, Compose, SSH, logs, ZFS, and file operations over MCP and CLI.",
+  "description": "Lets your AI app look after your servers: Docker, Compose, SSH, logs, ZFS and files.",
   "version": "1.0.0",
   "websiteUrl": "https://github.com/dinglebear-ai/synapse",
   "repository": {

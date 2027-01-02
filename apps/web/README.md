@@ -1,120 +1,62 @@
-# apps/web
+# Synapse web page
 
-Operator dashboard and interactive tool runner for Synapse. Built with Next.js 16 (static export), React 19, Tailwind CSS 4, Biome, and the Aurora design system.
+The small web page that `synapse serve` shows at `/`. [The web page](../../docs/WEB.md) says what
+it can do. This README is for people who change it.
 
-## What it is
+It is made with Next.js 16, React 19, TypeScript, Tailwind CSS 4 and
+[Aurora](https://github.com/dinglebear-ai/aurora), the design system of all Dinglebear apps.
 
-A static web UI served by the Rust binary alongside the MCP API. Synapse exposes API + CLI + MCP + Web for local Flux and Scout workflows.
-
-Three pages:
-
-- **Dashboard** (`/`) — Server health (10s polling), status cards, quick action buttons, activity feed
-- **Tool Runner** (`/tools/`) — Select an action, fill in parameters, see the request preview and live JSON response
-- **API Explorer** (`/api/`) — Endpoint reference, surface parity table (MCP / REST / CLI), and cURL examples for REST-capable actions
-
-## Stack
-
-| Layer      | Choice                                                                |
-| ---------- | --------------------------------------------------------------------- |
-| Framework  | Next.js 16 (App Router, static export)                                |
-| Runtime    | React 19                                                              |
-| Language   | TypeScript 6 (strict)                                                 |
-| Styles     | Tailwind CSS 4 + Aurora design tokens                                 |
-| Components | shadcn/ui scaffolding over Radix UI primitives                        |
-| Icons      | shadcn configured for lucide; add lucide-react when introducing icons |
-| Fonts      | Manrope (display), Inter (sans), JetBrains Mono (mono)                |
-
-## Dev commands
+## Work on it
 
 ```bash
-pnpm dev        # dev server at http://localhost:3000
-pnpm build      # static export -> out/
-pnpm start      # serve the built out/ directory
-pnpm lint       # Biome lint
-pnpm check      # Biome lint + format check
-pnpm typecheck  # TypeScript type check
-pnpm test       # Vitest contract tests
-pnpm validate   # Biome check + typecheck + tests + static build
+pnpm install
+pnpm dev         # http://localhost:3000, and changes show at once
+pnpm validate    # lint, types, tests and build: run this before a pull request
 ```
 
-## How it connects to the backend
-
-All API calls go through `lib/api.ts`. Service names, endpoints, and action metadata live in `lib/template.ts` so the web UI has one obvious place to track the generated Synapse contract.
-
-By default, the base URL is empty (relative) — the Rust server serves both the static files and the API from the same origin, so no CORS configuration is needed. For local `pnpm dev` against a separately running backend, copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SYNAPSE_API_BASE_URL` (for example, `http://localhost:40080`).
-
-Every action is dispatched as:
-
-```
-POST /v1/synapse
-{ "action": "<action>", "params": { ... } }
-```
-
-`callAction` wraps the fetch call with typed `ApiResponse<T>` returns. Health and status use `GET /health` and `GET /status`.
-
-## Design system (Aurora)
-
-Dark mode is forced (`<html className="dark">`). All colors are CSS custom properties — never hardcoded hex values.
-
-**Token layers** (defined in `components/aurora.css`):
-
-| Category | Examples                                                                           |
-| -------- | ---------------------------------------------------------------------------------- |
-| Surfaces | `--aurora-page-bg`, `--aurora-panel-medium`, `--aurora-control-surface`            |
-| Borders  | `--aurora-border-default`, `--aurora-border-strong`                                |
-| Text     | `--aurora-text-primary`, `--aurora-text-muted`                                     |
-| Accents  | `--aurora-accent-*` (cyan), `--aurora-accent-pink*` (rose)                         |
-| Status   | `--aurora-success`, `--aurora-warn`, `--aurora-error`, `--aurora-info`             |
-| Radii    | `--aurora-radius-1` (14px), `--aurora-radius-2` (18px), `--aurora-radius-3` (22px) |
-
-Aurora tokens are bridged to shadcn's `--primary`, `--card`, `--destructive` aliases in `globals.css`.
-
-**Adding a component:**
+To try it with a real Synapse, start one with `just dev`. Then copy `.env.example` to
+`.env.local` and set:
 
 ```bash
-pnpm dlx shadcn@latest add @aurora/aurora-dialog
-pnpm dlx shadcn@latest add @aurora/aurora-data-table
+NEXT_PUBLIC_SYNAPSE_API_BASE_URL=http://localhost:40080
 ```
 
-Components land in `components/ui/`. Use CVA (`class-variance-authority`) for variants and `cn()` from `lib/utils.ts` for className construction.
+Leave that empty otherwise. In the finished program, the page and Synapse share one address.
 
-## File structure
+| Command | What it does |
+|---|---|
+| `pnpm build` | Makes plain files in `out/`. Cargo puts them in the `synapse` program |
+| `pnpm start` | Shows what is in `out/` |
+| `pnpm check`, `pnpm lint` | Checks the style of the code |
+| `pnpm typecheck` | Checks the types |
+| `pnpm test` | Runs the tests |
 
-```
-apps/web/
-├── app/
-│   ├── layout.tsx        # Root layout — nav, forced dark mode, font variables
-│   ├── page.tsx          # Dashboard (client component, polling)
-│   ├── tools/page.tsx    # Tool Runner
-│   ├── api/page.tsx      # API Explorer (static)
-│   └── globals.css       # Tailwind import + Aurora token bridge + @theme
-├── components/
-│   ├── aurora.css        # Aurora token definitions (dark + light)
-│   └── ui/               # Aurora/shadcn components
-├── lib/
-│   ├── api.ts            # Typed REST client
-│   ├── template.ts       # Branding, endpoints, action metadata
-│   └── utils.ts          # cn() helper
-├── components.json       # shadcn config — @aurora registry
-├── next.config.ts        # Static export, output: "export"
-└── tsconfig.json         # Path aliases (@/* → ./*), strict mode
-```
+## Files
 
-## Constraints
+| File | What is in it |
+|---|---|
+| `app/page.tsx` | The start page |
+| `app/tools/page.tsx` | The page to run an action |
+| `app/api/page.tsx` | The page with all addresses |
+| `app/globals.css`, `components/aurora.css` | Colors, sizes and type |
+| `components/ui/` | Parts from Aurora |
+| `lib/api.ts` | All calls to Synapse |
+| `lib/template.ts` | Names, addresses and the list of actions |
+| `next.config.ts` | Makes the build plain files |
 
-- **Static export only** — no server actions, API routes, or streaming. `output: "export"` in `next.config.ts`.
-- **Client components only** for interactive pages — use `"use client"` and React hooks.
-- **All colors via CSS custom properties** — never write a raw hex value in a component.
-- **All API calls through `lib/api.ts`** — don't fetch directly in components.
-- **`cn()` for classNames** — never string concatenation.
+## Rules
 
-## Contract maintenance
+- There is no server behind the page, so no server actions and no API routes.
+- Call Synapse only through `lib/api.ts`.
+- Use the colors from `aurora.css`, never a color code of your own. The page is always dark.
+- Join class names with `cn()` from `lib/utils.ts`.
+- Add a part from Aurora with `pnpm dlx shadcn@latest add @aurora/aurora-dialog`. It lands in
+  `components/ui/`.
 
-`lib/template.ts` must stay aligned with `docs/generated/openapi.json`. The Vitest contract test compares the web action list against the generated OpenAPI `ActionName` enum and `x-template.rest_actions` metadata.
+## When an action changes
 
-When Synapse adds or removes REST actions:
+The list in `lib/template.ts` must match `docs/generated/openapi.json`. A test compares them.
 
-1. Regenerate the OpenAPI document.
-2. Update `ACTIONS` in `lib/template.ts` with action descriptions, parameters, scopes, examples, and sample responses.
-3. Update dashboard/API examples if the quick actions or parity examples should change.
-4. Run `pnpm validate`.
+1. Make that file again with `just openapi`.
+2. Change `ACTIONS` in `lib/template.ts`.
+3. Run `pnpm validate`.

@@ -56,9 +56,9 @@ Use the right layer for the job:
 | `MCP_SCHEMA.md` | Generated MCP schema contract | `OPERATION_SPECS` changes |
 | `AUTH.md` | Bearer/OAuth/auth-policy behavior | Auth mode, scope, token, or gateway behavior changes |
 | `SECURITY.md` | End-to-end service and CI trust boundaries | Auth, SSH, paths, transfer, container, or runner policy changes |
-| `CONFIG.md` / `ENV.md` | Config loading and environment variables | `src/config.rs` or host-config loading changes |
+| `CONFIG.md` | Config loading and environment variables | `src/config.rs` or host-config loading changes |
 | `ARCHITECTURE.md` | Module map and layering | Service/module boundaries change |
-| `DEPLOYMENT.md`, `DOCKER.md`, `SYSTEMD.md` | Runtime deployment guides | Container, systemd, port, or appdata behavior changes |
+| root `README.md` | Docker, systemd, upgrades and rollback | Container, systemd, port, or appdata behavior changes |
 | `PLUGINS.md` | Claude/Codex/Gemini plugin packaging | Plugin manifests or hook scripts change |
 | `PATTERNS.md` | rmcp-family conventions | A reusable family pattern changes |
 | `CLAUDE.md` (this file) | Instructions for agents and contributors navigating docs | Directory structure or doc authority changes |
@@ -119,5 +119,5 @@ just symlink-docs
   into current guidance.
 - When a doc summarizes code, link back to the code path in frontmatter or text.
 - When a change touches actions, run `just schema-docs` and update schema docs.
-- When a change touches deployment or runtime env, update both `docs/ENV.md` and
+- When a change touches deployment or runtime env, update both `docs/CONFIG.md` and
   `.env.example` if applicable.

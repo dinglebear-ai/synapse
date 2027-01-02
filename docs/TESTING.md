@@ -1,164 +1,69 @@
 ---
-title: "Testing"
+title: "Tests"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
----
-title: "Testing"
-doc_type: "guide"
-status: "active"
-owner: "synapse"
-audience:
-  - "contributors"
-  - "agents"
-scope: "service"
-source_of_truth: false
-upstream_refs:
-  - "docs/PATTERNS.md"
-last_reviewed: "2026-06-13"
----
+# Tests
 
-# Testing
-
-The test strategy is layered: parse at the CLI layer, test business/service behavior without a server, then smoke-test live MCP HTTP with mcporter.
-
-## Rust tests
+None of these need Docker or another server:
 
 ```bash
-cargo nextest run
-cargo nextest run --profile ci
-cargo test
-just test-ci
+just verify           # format, Clippy, compile, tests
+just template-check   # the rules for the code, the plugins, the tool contract, scripts
 ```
 
-All repos use `cargo nextest` instead of `cargo test`. Configure in `.config/nextest.toml`:
+Or one at a time:
 
-```toml
-[profile.default]
-fail-fast = false
-
-[profile.ci]
-fail-fast = true
-retries = 2
+```bash
+cargo fmt --check
+cargo clippy --locked -- -D warnings
+cargo test --locked                       # or `cargo nextest run`, which GitHub uses
+npm test --prefix packages/synapse-rmcp   # after `npm ci` in that folder
+pnpm -C apps/web validate                 # the web page
 ```
 
-## Key test files
+[The tests README](../tests/README.md) says what each file checks.
 
-| File | Purpose |
-|---|---|
-| `tests/cli_parse.rs` | CLI parser behavior. |
-| `tests/tool_dispatch.rs` | Service/action semantics without live credentials. |
-| `tests/api_routes.rs` | REST and mounted auth route behavior. |
-| `tests/plugin_contract.rs` | Plugin package and hook contracts. |
-| `tests/template_invariants.rs` | Automation/template invariants. |
-| `src/app_tests.rs` | Private service-layer unit tests (sidecar to `app.rs`). |
+## Write a test
 
-## Test sidecars
+- Check the values in the answer. "There was no error" proves nothing about the service.
+- Test as low as you can: the command line in `tests/cli_parse.rs`, the service beside its
+  code or in `tests/tool_dispatch.rs`, and HTTP only for what is about HTTP.
+- `synapse::testing::loopback_state()` and `bearer_state(token)` give you a server without real
+  passwords. `src/docker_client/mock.rs` is a fake Docker.
+- Tests that need private parts of `src/foo.rs` go in `src/foo_tests.rs`.
+- After a change to the list of actions, run `cargo test --locked --test parity`.
 
-All tests that need access to private functions live in `_tests.rs` sidecar files, not inline:
+## Try it against a running server
 
-```rust
-// src/app.rs
-pub struct SynapseService { ... }
-impl SynapseService { ... }
-
-#[cfg(test)]
-#[path = "app_tests.rs"]
-mod tests;
-
-// src/app_tests.rs
-use super::*;  // access to private items
-
-#[test]
-fn destructive_gate_blocks_without_confirm() {
-    let svc = SynapseService::new();
-    let err = svc.destructive_gate(false).unwrap_err();
-    assert!(err.to_string().contains("confirm=true"));
-}
-
-#[test]
-fn destructive_gate_allows_with_confirm() {
-    let svc = SynapseService::new();
-    assert!(svc.destructive_gate(true).is_ok());
-}
-```
-
-## Test helpers
-
-`src/lib.rs` exports helpers for integration tests:
-
-```rust
-#[cfg(any(test, feature = "test-support"))]
-pub mod testing {
-    pub fn loopback_state() -> AppState {
-        AppState {
-            config: McpConfig::default(),
-            auth_policy: AuthPolicy::LoopbackDev,
-            service: stub_service(),
-        }
-    }
-
-    fn stub_service() -> SynapseService {
-        SynapseService::new()
-    }
-}
-```
-
-Use `loopback_state()` in integration tests:
-
-```rust
-// tests/tool_dispatch.rs
-use example_mcp::testing::loopback_state;
-
-#[tokio::test]
-async fn help_returns_help_key() {
-    let state = loopback_state();
-    let result = execute_tool(&state, "example", json!({"action": "help"})).await.unwrap();
-    assert!(result.get("help").is_some());
-    assert!(!result["help"].as_str().unwrap().is_empty());
-}
-```
-
-## Live MCP tests
+`tests/mcporter/test-mcp.sh` uses [mcporter](https://github.com/openclaw/mcporter), a command
+that talks to MCP servers. It only reads. Start Synapse in one window, and run the script in
+another:
 
 ```bash
 just dev
-bash tests/mcporter/test-mcp.sh
 just test-mcporter
 ```
 
-The mcporter harness validates tools and resources against a running server. It writes mode-0600 logs in a private temporary directory, removes them after a successful run, and preserves the reported path on failure for diagnosis.
+It checks a few tools, the help and the descriptions. With `SYNAPSE_MCP_TOKEN` set, it also
+checks that a missing and a wrong password are refused. If something fails, it says where its
+log is.
 
-The test script validates:
-- auth rejection when `SYNAPSE_MCP_TOKEN` is set
-- read-only `flux`/`scout` action behavior and help
-- MCP resource behavior for `synapse://schema/flux` and `synapse://schema/scout`
-
-Use semantic assertions, not liveness-only checks:
+To check only the password of a server on a network:
 
 ```bash
-# Bad test — only proves MCP responded
-run_test "server info" "scout" '{"action":"nodes"}'
-
-# Good test — proves the service actually returned real data
-run_test "nodes has hosts" "scout" '{"action":"nodes"}' "hosts"
+scripts/test-mcp-auth.sh --url http://192.168.1.5:40080/mcp --token <token>
 ```
 
-## Template checks
+GitHub also tries Synapse over a real SSH connection, to an SSH server that it starts for the
+test. To try the commands that stop and delete things, follow
+[this list](CLI_DESTRUCTIVE_SMOKE.md).
 
-```bash
-just template-check
-cargo xtask patterns
-scripts/pre-release-check.sh
-```
+## Before you commit
 
-## Principles
+`just install-hooks` adds checks that run at each commit: leftover merge marks, TOML format,
+`.env` files and files that are too long. The slow checks run on GitHub. `just uninstall-hooks`
+removes them.
 
-- Assert semantic values, not just valid JSON.
-- Assert defaults explicitly.
-- Keep business logic tests below HTTP when possible.
-- Use live mcporter tests for transport/resource/auth integration.
-- A test that checks `is_error: false` only verifies the protocol layer responded — prove the actual data is correct.
-
-See `docs/PATTERNS.md` §12, §17, §24 for test sidecar, mcporter, and nextest patterns.
+`just --list` shows every recipe.

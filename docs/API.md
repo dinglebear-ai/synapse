@@ -1,44 +1,33 @@
 ---
-title: "synapse API"
+title: "Every tool"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# synapse API
+# Every tool
 
-`synapse` exposes 60 typed MCP tools and equivalent CLI
-commands. MCP and CLI are the primary surfaces and expose the full 59-action set.
+Synapse can do 59 things. Your AI app sees them as 60 tools, because `flux` and `scout` each
+have their own help. The command line can do the same 59.
 
-The REST endpoint at `POST /v1/synapse` is a thin compatibility shim. It routes
-only 14 of the 59 actions: `help`, `scout.nodes`, `scout.peek`, `scout.exec`,
-`flux.container.list`, and the nine `flux.docker.*` subactions
-(`info`, `df`, `images`, `networks`, `volumes`, `pull`, `build`, `rmi`,
-`prune`). All other actions return `UnknownAction` over REST. Use MCP or CLI for
-the full action set.
+Release 1.0.0 shows 2 tools, `flux` and `scout`, instead. There, pass the rest of the name as
+`action` and `subaction`, next to the arguments below:
 
-All surfaces call the same service layer; where an action is reachable over REST,
-it produces the same result as MCP/CLI.
+```json
+{"name":"flux","arguments":{"action":"container","subaction":"list","state":"running"}}
+```
 
-Browser clients can discover their effective authorization with
-`GET /capabilities`. The authenticated response contains `scopes` and
-`destructive_allowed`; loopback development reports both `synapse:read` and
-`synapse:write`, while mounted deployments report the scopes from the validated
-credential. `GET /activity` returns the bounded, server-sequenced REST/MCP event
-stream and requires read scope on mounted deployments.
+Newer versions still answer calls like that, but no longer list these 2 tools. With the
+separate tools, leave `action` and `subaction` out.
 
-## MCP Tools
+Each line below is a call of its own. Tools marked *asks first* show a question in your app
+before they do something, and refuse if the app can't show it.
 
-Discover each operation using `tools/list`. Call its name with only its
-own parameters. Do not supply `action` or `subaction` to a named tool.
-The old `flux` and `scout` routers are unlisted compatibility aliases.
-The examples below are independent calls, one per line.
+**Which server?** `host` is the name of a server from `scout_nodes`. Where you may leave it
+out, Synapse asks all your servers at once.
 
-### `flux` — Docker infrastructure management
+**What comes back?** Text that is easy to read. For JSON, add `"response_format":"json"`.
 
-The `flux_*` family manages Docker hosts, containers, images, networks, volumes, and
-Compose stacks. For operations with optional `host`, omitting it can fan out to multiple hosts. Check each operation's required fields.
-
-#### `docker` — Docker daemon (9 subactions)
+## Docker
 
 ```json
 {"name":"flux_docker_info","arguments":{}}
@@ -53,12 +42,14 @@ Compose stacks. For operations with optional `host`, omitting it can fan out to 
 {"name":"flux_docker_prune","arguments":{"host":"myhost","prune_target":"containers","force":true}}
 ```
 
-`prune_target` values: `containers`, `images`, `volumes`, `networks`,
-`buildcache`, `all`.
+`build`, `rmi` and `prune` *ask first*. `rmi` and `prune` also need `force`. `build` takes a
+`dockerfile` and `no_cache` too.
 
-#### `container` — Container lifecycle + inspection (14 subactions)
+`prune_target` is what to clean up: `containers`, `images`, `volumes`, `networks`,
+`buildcache` or `all`. `containers` deletes every stopped one, `images` those
+without a name, and the others what nothing uses. With `volumes`, data is lost. This is for the whole server, not for one project.
 
-List and search return `count` for all matching containers observed on successful hosts. When the response budget omits matches, `truncated: true` and `returned` describe the returned prefix. `partial` and `errors` still represent host failures; completeness cannot be inferred from a partial result.
+## Containers
 
 ```json
 {"name":"flux_container_list","arguments":{}}
@@ -80,14 +71,20 @@ List and search return `count` for all matching containers observed on successfu
 {"name":"flux_container_exec","arguments":{"container_id":"abc123","command":["ls","-la","/var/log"],"host":"myhost"}}
 ```
 
-`exec` uses execvp semantics — `command` is an argv array; index 0 is the
-binary. No shell is involved. Optional `exec_user`, `exec_workdir`,
-`exec_timeout_ms` (default 30000, range [1000, 300000]).
+- `stop`, `recreate` and `exec` *ask first*.
+- `container_id` can be the ID or the name.
+- `state` is `running`, `exited`, `paused`, `restarting` or `all`.
+- `logs` also takes `until`, and `stream`: `stdout`, `stderr` or `both`.
+- `recreate` downloads the newest image first, unless you pass `"pull":false`.
+- `exec` runs the command as it is, without a shell. The first item of `command` is the
+  program. You can add `exec_user`, `exec_workdir` and `exec_timeout_ms`, from 1,000 to
+  300,000. The default is 30,000.
 
-`state` values for `list`: `running`, `exited`, `paused`, `restarting`, `all`.
-`stream` values for `logs`: `stdout`, `stderr`, `both`.
+`list` and `search` give a `count` of everything they found. If the answer got too long, it
+has `truncated: true`, and `returned` says how many are in it. `partial` and `errors` say that
+a server didn't answer, so the list isn't complete.
 
-#### `host` — Host inspection (9 subactions)
+## The server itself
 
 ```json
 {"name":"flux_host_status","arguments":{}}
@@ -103,7 +100,9 @@ binary. No shell is involved. Optional `exec_user`, `exec_workdir`,
 {"name":"flux_host_doctor","arguments":{"host":"myhost","checks":"docker,containers,resources"}}
 ```
 
-#### `compose` — Compose project management (10 subactions)
+`protocol` is `tcp` or `udp`. `ports` also takes `offset`, to get the next part of a long list.
+
+## Compose projects
 
 ```json
 {"name":"flux_compose_list","arguments":{"host":"myhost"}}
@@ -119,7 +118,12 @@ binary. No shell is involved. Optional `exec_user`, `exec_workdir`,
 {"name":"flux_compose_refresh","arguments":{"host":"myhost"}}
 ```
 
-#### `help` — Flux documentation
+- `down`, `restart` and `recreate` *ask first*.
+- `down` with `remove_volumes` deletes the project's data, and also needs `force`.
+- `status`, `logs`, `build` and `pull` take a `service`, to work on one part of the project.
+- `refresh` looks for your projects again, after you added or moved one.
+
+## Help for flux
 
 ```json
 {"name":"flux_help","arguments":{}}
@@ -127,90 +131,89 @@ binary. No shell is involved. Optional `exec_user`, `exec_workdir`,
 {"name":"flux_help","arguments":{"topic":"docker:prune","format":"json"}}
 ```
 
----
+## Files and programs
 
-### `scout` — SSH/local host inspection
-
-The `scout_*` family inspects hosts via SSH or local execution. Destructive ops
-(`exec`, `emit`, `beam`) require `synapse:write` scope and go through the
-elicitation confirmation gate.
-
-#### `nodes` — List configured hosts
+`nodes` shows the servers that Synapse knows:
 
 ```json
 {"name":"scout_nodes","arguments":{}}
 ```
 
-#### `peek` — Read file/directory
+`peek` reads a file or lists a folder:
 
 ```json
 {"name":"scout_peek","arguments":{"host":"myhost","path":"/etc/nginx/nginx.conf"}}
 {"name":"scout_peek","arguments":{"host":"myhost","path":"/var/log","tree":true,"depth":3}}
 ```
 
-#### `find` — Find files by glob
+`find` looks for files by name. `*` stands for anything:
 
 ```json
 {"name":"scout_find","arguments":{"host":"myhost","path":"/etc","pattern":"*.conf"}}
 {"name":"scout_find","arguments":{"host":"myhost","path":"/var/log","pattern":"*.log","depth":5,"limit":100}}
 ```
 
-#### `ps` — List processes
+`ps` shows the programs that are running. `sort` is `cpu`, `mem`, `pid` or `time`:
 
 ```json
 {"name":"scout_ps","arguments":{"host":"myhost"}}
 {"name":"scout_ps","arguments":{"host":"myhost","sort":"mem","grep":"nginx","limit":20}}
 ```
 
-`sort` values: `cpu`, `mem`, `pid`, `time`.
+`truncated` says that there are more. `transport_truncated: true` says that the list was cut
+off before Synapse filtered it, so something may be missing.
 
-`truncated` indicates the requested row cap or incomplete transport output. `transport_truncated: true` means the remote result was truncated before filtering; only complete lines are returned, and the result is not exhaustive.
-
-#### `df` — Disk usage
+`df` shows how full the disks are:
 
 ```json
 {"name":"scout_df","arguments":{"host":"myhost"}}
 {"name":"scout_df","arguments":{"host":"myhost","path":"/var"}}
 ```
 
-#### `delta` — Compare files/content
+`delta` compares a file with one on another server, or with a text:
 
 ```json
 {"name":"scout_delta","arguments":{"source_host":"host1","source_path":"/etc/nginx/nginx.conf","target_host":"host2","target_path":"/etc/nginx/nginx.conf"}}
 {"name":"scout_delta","arguments":{"source_host":"myhost","source_path":"/etc/hosts","content":"127.0.0.1 localhost\n"}}
 ```
 
-#### `exec` — Execute allowlisted command (destructive)
+Synapse only reads files in the folders you allow. [Add your
+servers](../README.md#add-your-servers) says how.
+
+## Run a command
+
+`exec` *asks first*. It runs one command on one server:
 
 ```json
 {"name":"scout_exec","arguments":{"host":"myhost","command":"hostname"}}
 {"name":"scout_exec","arguments":{"host":"myhost","command":"tail","args":["-n","50","/var/log/syslog"]}}
 ```
 
-Built-in typed commands: `cat`, `head`, `tail`, `grep`, `rg`, `ls`,
-`tree`, `wc`, `uniq`, `diff`, `stat`, `file`, `du`, `df`, `pwd`,
-`hostname`, `uptime`, `whoami`. `git` is explicitly excluded. Per-host custom
-commands can be enabled through `execAllowlist`, but receive a zero-argument
-policy until a typed argument policy is registered. Use `scout find` for file search.
-
-#### `emit` — Multi-host execution (destructive)
+`emit` *asks first*. It runs the same command on several:
 
 ```json
 {"name":"scout_emit","arguments":{"targets":[{"host":"host1"},{"host":"host2"}],"command":"uptime"}}
 ```
 
-#### `beam` — File transfer (destructive)
+Both only know these commands: `cat`, `head`, `tail`, `grep`, `rg`, `ls`, `tree`, `wc`,
+`uniq`, `diff`, `stat`, `file`, `du`, `df`, `pwd`, `hostname`, `uptime` and `whoami`. Put
+options in `args`. There is no shell, and no `git`. To look for files, use `find` above.
+
+You can allow more commands for a server with `execAllowlist`. Those run without any
+arguments. `timeout_secs` says how long a command may take.
+
+## Copy a file
+
+`beam` *asks first*. It copies one file, up to 64 MiB, from one server to another:
 
 ```json
 {"name":"scout_beam","arguments":{"source_host":"host1","source_path":"/srv/config/nginx.conf","dest_host":"host2","dest_path":"/srv/config/nginx.conf"}}
 ```
 
-Both paths must be beneath the respective host's configured `scoutReadRoots` or
-`composeSearchPaths`. Sensitive paths and symlink traversal are rejected. One
-transfer is capped at 64 MiB and uses the configured SSH topology rather than
-ambient `scp` settings.
+Both places must be in `scoutReadRoots` or `composeSearchPaths` of their server. Keys, `.env`
+files and links to other places are refused.
 
-#### `zfs` — ZFS introspection (3 subactions)
+## ZFS
 
 ```json
 {"name":"scout_zfs_pools","arguments":{"host":"myhost"}}
@@ -220,9 +223,9 @@ ambient `scp` settings.
 {"name":"scout_zfs_snapshots","arguments":{"host":"myhost","dataset":"tank/data","limit":50}}
 ```
 
-`dataset_type` values: `filesystem`, `volume`, `snapshot`, `bookmark`, `all`.
+`dataset_type` is `filesystem`, `volume`, `snapshot`, `bookmark` or `all`.
 
-#### `logs` — Log retrieval (4 subactions)
+## Logs
 
 ```json
 {"name":"scout_logs_syslog","arguments":{"host":"myhost","lines":100}}
@@ -232,10 +235,11 @@ ambient `scp` settings.
 {"name":"scout_logs_auth","arguments":{"host":"myhost","lines":50}}
 ```
 
-`lines` is clamped to [1, 500]; default 100. All log subactions support
-`grep` (applied locally after retrieval, injection-safe).
+You get 100 lines, unless you ask for another number with `lines`, from 1 to 500. All four
+take `grep`, which keeps the lines with that text. `syslog` reads `/var/log/syslog` or
+`/var/log/messages`, and `auth` reads `/var/log/auth.log` or `/var/log/secure`.
 
-#### `help` — Scout documentation
+## Help for scout
 
 ```json
 {"name":"scout_help","arguments":{}}
@@ -243,11 +247,10 @@ ambient `scp` settings.
 {"name":"scout_help","arguments":{"topic":"exec","format":"json"}}
 ```
 
----
+## On the command line
 
-## CLI Parity
-
-Every MCP action is also reachable from the CLI. Use the family, action and optional subaction as separate CLI arguments.
+Write the parts of the name as separate words, and the arguments as options, with `-` for
+each `_`:
 
 ```bash
 # flux docker
@@ -284,51 +287,42 @@ synapse scout logs syslog --host myhost
 synapse scout logs journal --host myhost --unit docker --priority err
 ```
 
----
+Here, a change shows a warning and then happens. Nothing asks first.
 
-## REST Endpoint
+## For scripts, without MCP
 
-`POST /v1/synapse`
-
-```json
-{
-  "action": "flux.docker.info",
-  "params": {}
-}
-```
-
-REST is a thin compatibility surface. MCP and CLI are the primary supported
-surfaces. Some write-scope actions are not available over REST.
-
----
-
-## Security Rules
-
-| Rule | Detail |
-|---|---|
-| `help` actions | Public — no auth required |
-| Read actions | Require `synapse:read` scope |
-| Write / destructive actions | Require `synapse:write` scope |
-| `synapse:write` satisfies read | Yes — write ⊇ read |
-| Command execution | Allowlist-based; no shell; execvp semantics |
-| Path validation | Absolute paths only; no `..`, `~`, `$`; no local symlinks |
-| Response size | Token budget enforced before returning to MCP clients |
-
----
-
-## Parity Verification
-
-`tests/parity.rs` asserts every action in
-`../synapse-mcp/docs/INVENTORY.md` is covered by synapse's `OPERATION_SPECS`
-and help map. Run with:
+`POST /v1/synapse` takes a call as plain JSON:
 
 ```bash
-cargo test --test parity -- --nocapture
+curl -s http://127.0.0.1:40080/v1/synapse \
+  -H "Content-Type: application/json" \
+  -d '{"action":"flux.docker.info","params":{"host":"local"}}'
 ```
 
-Expected output: `synapse-mcp parity: 61 rows parsed → 61 matched, 0 missing`
+It knows 14 of the 59 actions: `help`, `scout.nodes`, `scout.peek`, `scout.exec`,
+`flux.container.list`, and the 9 of `flux.docker`: `info`, `df`, `images`, `networks`,
+`volumes`, `pull`, `build`, `rmi` and `prune`. Others give an error. Nobody can answer a
+question here, so what *asks first* is refused, unless you start Synapse on your own computer
+with `SYNAPSE_MCP_ALLOW_DESTRUCTIVE=true`.
 
-**Note:** `tests/parity.rs` silently skips when `../synapse-mcp/docs/INVENTORY.md`
-is absent (the sibling repo must be checked out alongside synapse for the test to
-run). CI does not currently enforce the sibling repo's presence, so the parity
-guarantee may not run in practice. See `tests/parity.rs:55-72`.
+| Address | What it is for |
+|---|---|
+| `GET /health` | Says that Synapse runs |
+| `GET /ready` | Says that it could read your list of servers. It doesn't try to reach them |
+| `GET /status` | The name and version |
+| `GET /capabilities` | What you may do with your password or sign-in |
+| `GET /activity` | The last calls |
+| `GET /openapi.json` | A description of all this for other programs |
+
+The first three need no password. The last three do, if Synapse has one.
+
+## Pages for your app
+
+Apps can also read `synapse://hosts`, `synapse://compose/projects`, `synapse://status` and
+`synapse://activity`, and a description of the tools.
+
+## Permissions
+
+`help` needs none. Tools that look need `synapse:read`. Tools that change something need
+`synapse:write`, which also allows looking. [Who can use it](../README.md#who-can-use-it)
+says who has which.

@@ -1,321 +1,72 @@
 ---
-title: "Architecture"
+title: "Where things are"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
----
-title: "Architecture"
-doc_type: "guide"
-status: "active"
-owner: "synapse"
-audience:
-  - "contributors"
-  - "agents"
-scope: "synapse"
-source_of_truth: false
-upstream_refs:
-  - "src/actions.rs"
-  - "docs/API.md"
-last_reviewed: "2026-07-27"
----
+# Where things are
 
-# Architecture
-
-Synapse is a Rust MCP + CLI server for local infrastructure workflows. It
-exposes two operation families:
-
-- `flux` for Docker, container, compose, and host status actions.
-- `scout` for SSH-backed node discovery, filesystem inspection, process/log/ZFS
-  introspection, and gated exec/emit/beam actions.
-
-The architecture is intentionally layered so transports stay thin and business
-logic stays testable.
-
-## Layer diagram
-
-```
-SynapseService (src/app.rs)          → thin facade over domain services
-FluxService    (src/flux_service.rs) → Docker/container/compose/host logic
-ScoutService   (src/scout_service.rs) → SSH/filesystem/process/log/ZFS logic
-MCP shims      (src/mcp/tools.rs) → parse JSON args → call service → return Value
-CLI shim       (src/cli.rs)       → parse argv → call service → print
-REST shim      (src/api.rs)       → parse HTTP JSON → call service → return JSON
+```text
+AI app        command line     web address
+   |               |               |
+mcp/tools.rs    cli.rs          api.rs        read the input, pass the answer on
+   |               |               |
+   +------- SynapseService --------+          app.rs: puts the two below together
+            |              |
+      FluxService     ScoutService            all decisions
+            |              |
+        Docker            SSH
 ```
 
-**The golden rule:** if you are writing business logic in `mcp/tools.rs`,
-`cli.rs`, `api.rs`, or `main.rs`, move it to the service layer.
+`src/mcp/tools.rs`, `src/cli.rs` and `src/api.rs` don't decide anything. If you are about to
+check or change something there, put it in the service instead. That way the app, the command
+line and the web address always do the same.
 
-## Module layout
+## Files
 
-```
-src/
-  app.rs                    ← SynapseService facade; no domain accumulation
-  flux_service.rs           ← FluxService domain entry point
-  flux_service/
-    docker_driver.rs        ← Flux Docker driver methods
-    container_driver.rs     ← container read/lookup driver methods
-    container_mutation.rs   ← lifecycle/pull/recreate/exec drivers
-    host_driver.rs          ← Flux host inspection driver methods
-    compose_driver.rs       ← Flux Compose driver methods
-    docker.rs               ← pure Docker helpers and validation
-    container_read.rs       ← pure container read helpers
-    container_lifecycle.rs  ← pure container lifecycle helpers
-    host.rs                 ← pure host exec helpers
-    compose_ops.rs          ← pure Compose command-building/result helpers
-  scout_service.rs          ← ScoutService domain entry point
-  scout_service/
-    exec.rs                 ← exec/emit/beam implementations
-    fs.rs                   ← peek/find/delta implementations
-    logs.rs                 ← syslog/journal/dmesg/auth retrieval
-    proc.rs                 ← ps/df implementations
-    zfs.rs                  ← ZFS introspection (pools/datasets/snapshots)
-  actions.rs                ← action metadata, SynapseAction enum, scope helpers
-  actions/
-    dispatch.rs             ← execute_service_action + error-type helpers
-    flux.rs                 ← typed flux arg structs + from_flux_args parser
-    scout.rs                ← typed scout arg structs + from_scout_args parser
-  host_config.rs            ← shared host topology repository
-  config.rs                 ← Config structs + env overrides
-  api.rs                    ← REST API handlers (api_dispatch, health, status)
-  server.rs                 ← AppState, AuthPolicy, build_auth_layer
-  server/
-    routes.rs               ← axum router: wires mcp + api + auth + SPA fallback
-  mcp.rs                    ← MCP module entry: submodule decls + re-exports only
-  mcp/
-    tools.rs                ← thin shim: parse args → call service → return Value
-    schemas.rs              ← tool JSON schema + ACTIONS const
-    rmcp_server.rs          ← ServerHandler impl (tools, resources, prompts, scopes)
-    resources.rs            ← MCP resource definitions
-    prompts.rs              ← MCP prompt definitions
-    response.rs             ← MCP response shaping helpers
-    help.rs                 ← topic index and dispatch
-    help_topics.rs          ← full help text for every action/subaction
-    transport.rs            ← Streamable HTTP transport wiring and session lifecycle
-  cli.rs                    ← thin shim: parse args → call service → format/print
-  cli/
-    flux.rs                 ← flux subcommand parsing and dispatch
-    flux/                   ← per-family flux CLI helpers
-    scout.rs                ← core scout subcommand parsing and dispatch
-    scout_extended.rs       ← ZFS/log command-family parsers
-    doctor.rs               ← pre-flight checks: env, connectivity, config validation
-    setup.rs                ← interactive first-run / plugin setup wizard
-    watch.rs                ← polls /health and emits state-change lines for plugin monitor
-    help.rs                 ← CLI help text rendering
-  docker_client.rs          ← Docker client module entry and re-exports
-  docker_client/
-    traits.rs               ← DockerClient and DockerImageClient async trait definitions
-    bollard_client.rs       ← Bollard-backed implementation
-    cache.rs                ← per-host client cache with transport-death eviction
-    mock.rs                 ← MockDockerClient for unit tests
-  ssh.rs                    ← SSH execution/session pool entry point
-  ssh/
-    pool.rs                 ← topology-aware pooled exec and shutdown
-    forward.rs              ← private runtime Docker socket forwards
-    known_hosts.rs          ← trust warnings and stale-socket cleanup
-    transfer.rs             ← bounded descriptor-confined file transfer
-  fanout.rs                 ← cross-host fan-out with concurrency cap, timeout, partial-failure
-  elicitation_gate.rs       ← Confirmer trait + MCP/Cli/NoConfirm/DenyConfirm impls
-  cache.rs                  ← generic TTL-keyed async cache
-  formatters.rs             ← response formatting helpers (table, JSON, markdown)
-  formatters/               ← per-format and per-action formatter implementations
-  logging.rs                ← tracing subscriber setup and log format selection
-  logging/
-    aurora.rs               ← Aurora-themed tracing formatter
-    formatter.rs            ← generic tracing event formatter
-  color_policy.rs           ← NO_COLOR/FORCE_COLOR detection and terminal color capability
-  scaffold.rs               ← first-run directory/config scaffolding
-  synapse.rs                ← cross-cutting types and traits shared by flux and scout
-  compose.rs                ← Compose project discovery and caching
-  scout.rs                  ← scout domain types and shared SSH execution helpers
-  docker.rs                 ← Docker domain types and shared container/image helpers
-  token_limit.rs            ← token budget enforcement for MCP response payloads
-  runtime_budget.rs         ← operation deadline tracking
-  web.rs                    ← optional static web UI: asset serving and SPA fallback
-  lib.rs                    ← pub modules + test helpers (testing::*)
-  main.rs                   ← mode dispatch ONLY (serve_mcp / serve_stdio / run_cli)
-```
-
-## Core files
-
-| File | Responsibility |
+| File or folder | What is in it |
 |---|---|
-| `src/app.rs` | Thin `SynapseService` facade over the domain services. |
-| `src/flux_service.rs` | `FluxService` implementation for Docker, container, compose, and host actions. |
-| `src/scout_service.rs` | `ScoutService` implementation for SSH, filesystem, process, log, and ZFS actions. |
-| `src/host_config.rs` | Shared host topology loading from `SYNAPSE_HOSTS_CONFIG`, `SYNAPSE_CONFIG_FILE`, and `~/.ssh/config`. |
-| `src/actions.rs` | Canonical action metadata, `SynapseAction` enum, scope functions, parsing helpers. |
-| `src/actions/dispatch.rs` | `execute_service_action` dispatch and error-type detection helpers. |
-| `src/mcp/tools.rs` | MCP `flux` and `scout` tool dispatch plus elicitation-gated actions. |
-| `src/mcp/schemas.rs` | Tool input schema generated from action metadata. |
-| `src/mcp/rmcp_server.rs` | `ServerHandler`, scope enforcement, tools/resources/prompts. |
-| `src/mcp/resources.rs` | MCP resource definitions and handlers. |
-| `src/mcp/help_topics.rs` | Full help text for every action/subaction (59 topics). |
-| `src/fanout.rs` | Cross-host fan-out: concurrency cap, timeout, partial-failure accumulation, ordered results. |
-| `src/elicitation_gate.rs` | `Confirmer` trait and its four implementations (MCP elicitation, CLI warning, NoConfirm, DenyConfirm). |
-| `src/docker_client/cache.rs` | Per-host Docker client cache with transport-death eviction. |
-| `src/server.rs` | Axum server startup, auth policy resolution, app state. |
-| `src/server/routes.rs` | HTTP routes for MCP, health, status, REST API, and web assets. |
-| `src/config.rs` | Environment/config loading and safe defaults. |
-| `src/main.rs` | Mode dispatch: HTTP server, stdio MCP, CLI, setup commands. |
+| `src/actions/operations.rs` | The list of all 59 actions: name, permission, whether it asks first, what it needs. Everything else follows from it |
+| `src/actions.rs`, `src/actions/` | Reads the arguments of a call, and sends it to the right service |
+| `src/flux_service.rs`, `src/flux_service/` | Docker, containers, Compose and the server itself. The `*_driver.rs` files do the work, and the others hold small helpers |
+| `src/scout_service.rs`, `src/scout_service/` | Commands, files, logs, programs and ZFS |
+| `src/host_config.rs` | Finds your servers |
+| `src/docker_client.rs`, `src/docker_client/` | Talks to Docker, and keeps connections. `mock.rs` is a fake Docker for tests |
+| `src/ssh.rs`, `src/ssh/` | Connections over SSH, and copying files |
+| `src/secure_path.rs` | Which files may be read |
+| `src/synapse/command_policy.rs` | Which commands may run |
+| `src/fanout.rs` | Asks several servers at once, and collects answers and errors |
+| `src/elicitation_gate.rs` | Asks before a change: a question in the app, a warning on the command line, a refusal on the web address |
+| `src/compose.rs`, `src/cache.rs` | Finds Compose projects, and remembers them for a while |
+| `src/mcp/` | Everything about MCP: tools, their descriptions, help, pages and prompts |
+| `src/cli/` | Everything about the command line, with `doctor`, `setup` and `watch` |
+| `src/server.rs`, `src/server/routes.rs` | The web server, and who gets in |
+| `src/config.rs` | Reads the settings |
+| `src/formatters.rs`, `src/formatters/` | Turns answers into text that is easy to read |
+| `src/token_limit.rs`, `src/runtime_budget.rs` | Limits on size and time |
+| `src/web.rs` | The [web page](WEB.md) |
+| `src/lib.rs` | What tests can use |
+| `src/main.rs` | Starts the server, the stdio connection or a command |
+| `xtask/` | [Small programs](../xtask/README.md) for the repo |
 
-## AppState
+## Add an action
 
-```rust
-#[derive(Clone)]
-pub struct AppState {
-    pub config: McpConfig,        // MCP server config (host, port, auth settings)
-    pub auth_policy: AuthPolicy,  // LoopbackDev | Mounted
-    pub service: SynapseService,  // Thin facade over FluxService + ScoutService
-}
-```
+1. Add it to `src/actions/operations.rs`. Mark it as destructive if it can lose work.
+2. Write what it does in `src/flux_service/` or `src/scout_service/`.
+3. Read its arguments in `src/actions/flux.rs` or `src/actions/scout.rs`, and call it from
+   `src/mcp/tools.rs`.
+4. Add its arguments in `src/mcp/schemas.rs`, and its help in `src/mcp/help_topics.rs`. Nothing
+   makes the help for you.
+5. Add it to the command line in `src/cli/flux.rs` or `src/cli/scout.rs`.
+6. Add tests next to the code, in `tests/cli_parse.rs` and in `tests/tool_dispatch.rs`.
+7. Name it in the README, [Every tool](API.md) and the skill in `plugins/synapse/skills/`. Then
+   run `just schema-docs` and `cargo test --test parity`.
 
-`AppState` is cloned per-request by the RMCP framework. Keep it cheap to clone:
-the service facade and its domain services are cloneable handles over shared
-state.
+If you allow another command for `scout exec`, also change the lists in `src/mcp/schemas.rs`,
+`src/mcp/help_topics.rs`, the README, [Every tool](API.md) and the skill.
 
-## Route composition
+## Why it is one package
 
-All surfaces (MCP, REST API, web UI) share **one binary on one port**:
-
-```
-Port 40080
-  ├── /mcp                  → Streamable HTTP MCP transport
-  ├── /health               → Unauthenticated liveness probe
-  ├── /ready                → Unauthenticated bounded topology readiness
-  ├── /status               → Public redacted runtime state
-  ├── /v1/synapse          → REST API action dispatch
-  ├── /.well-known/*        → OAuth metadata (when auth_mode=oauth)
-  └── /*                    → SPA fallback (serves embedded web UI)
-```
-
-```rust
-// src/server/routes.rs
-pub fn router(state: AppState) -> Router {
-    let public = Router::new()
-        .route("/health", get(health))
-        .route("/ready", get(ready))
-        .route("/status", get(status));
-
-    let api = Router::new()
-        .route("/v1/synapse", post(api_dispatch))
-        .route_layer(auth_layer.clone());
-
-    let mcp = Router::new()
-        .nest_service("/mcp", streamable_http_service(state.clone(), mcp_config));
-
-    Router::new()
-        .merge(public)
-        .merge(api)
-        .merge(mcp)
-        .with_state(state)
-        .layer(TraceLayer::new_for_http())
-}
-```
-
-## CLI thin shim pattern
-
-`src/cli.rs` follows the same shim discipline as `mcp/tools.rs`. The canonical shape:
-
-```rust
-// cli.rs — binary module
-use synapse::app::SynapseService;
-
-pub enum CliCommand {
-    Things,
-    Thing { id: String },
-    DeleteThing { id: String, confirm: bool },
-}
-
-impl CliCommand {
-    pub fn parse(args: &[String]) -> Result<(Self, bool)> {
-        let json    = args.iter().any(|a| a == "--json");
-        let confirm = args.iter().any(|a| a == "--confirm");
-        let rest: Vec<&str> = args.iter()
-            .filter(|a| a.as_str() != "--json" && a.as_str() != "--confirm")
-            .map(String::as_str).collect();
-
-        let cmd = match rest.as_slice() {
-            ["things"]         => Self::Things,
-            ["thing", id, ..]  => Self::Thing { id: id.to_string() },
-            ["delete", id, ..] => Self::DeleteThing { id: id.to_string(), confirm },
-            other => bail!("unknown command: {}\n\nRun `synapse --help`", other.join(" ")),
-        };
-        Ok((cmd, json))
-    }
-}
-
-pub async fn run(service: &SynapseService, cmd: CliCommand, json: bool) -> Result<()> {
-    let (label, data) = match cmd {
-        CliCommand::Things                            => ("things", service.list_things().await?),
-        CliCommand::Thing { ref id }                  => ("thing",  service.get_thing(id).await?),
-        CliCommand::DeleteThing { ref id, confirm }   => ("delete", service.delete_thing(id, confirm).await?),
-    };
-    if json { println!("{}", serde_json::to_string_pretty(&data)?); }
-    else    { print_human(label, &data); }
-    Ok(())
-}
-```
-
-`parse()` extracts flags and dispatches to variants — no defaults, no validation, no domain logic. `run()` calls the service and formats output. That's it.
-
-## What "thin shim" means
-
-`mcp/tools.rs` does exactly three things per action:
-1. Extract named arguments from the `Value` args object
-2. Call the corresponding `state.service.method()`
-3. Return the `Value` result
-
-`cli.rs` does exactly three things per command:
-1. Parse CLI flags/positional args into typed values
-2. Call the corresponding `service.method()`
-3. Format and print the result (or pass `--json` through verbatim)
-
-Zero validation, zero defaults, zero error message crafting in shims. All of that lives in `app.rs`.
-
-## Split rules — when to make a directory vs a file
-
-| Surface | Split into a directory when… |
-|---|---|
-| `<service>/` | upstream API has ≥ 2 resource groups |
-| `app/` | service methods exceed one focused domain |
-| `api/handlers/` | ≥ 2 resource groups; each file stays thin (≤ 200 lines) |
-| `web/pages/` | ≥ 3 page routes |
-
-## File size targets
-
-| Threshold | Action |
-|---|---|
-| ≤ 250 non-test lines | Target — ideal module size |
-| > 400 non-test lines | Must add split/refactor note in PR |
-| > 600 non-test lines | Requires documented exception |
-| > 800 total lines | Must split unless generated/fixture/schema |
-
-## Crate boundary decision
-
-Synapse intentionally remains one production crate plus `xtask` for now. The
-protocol, Flux, Scout, Docker, SSH, and web boundaries are enforced as named
-modules with private internals and focused test sidecars. Extracting crates now
-would publish unstable cross-domain APIs and increase versioning overhead without
-reducing runtime coupling. A crate split becomes appropriate only when a boundary
-has an independent consumer, a stable public contract, or materially independent
-build/release cadence. The module-size and sibling-test gates prevent the single
-crate from becoming a monolith in the meantime.
-
-## Modern Rust requirements
-
-- No `mod.rs` files — use named module files (`mcp.rs` + `mcp/tools.rs`)
-- Rust 2021 edition minimum, target 2024 where possible
-- `thiserror` for structured error types in the service layer
-- `?` operator chains over nested `match`
-- Avoid `unwrap()`/`expect()` in production paths
-
-## Invariants
-
-- Shims do not contain business logic.
-- All action metadata starts in `src/actions.rs`.
-- Read actions require `synapse:read`; write/destructive actions require `synapse:write`; `help` is public.
-- Stdio is a local trusted transport; non-loopback HTTP always requires local bearer or OAuth authentication.
-- Plugin setup is binary-owned: hook scripts delegate to `synapse setup plugin-hook`.
-
-See `docs/PATTERNS.md` §1, §7, §A1, §45 for full pattern details.
+Synapse is one Rust package, plus `xtask`. Splitting it would add versions to keep in step, and
+nobody else uses the parts. Files that grow too long do get split: the check warns at 400 lines
+of code and fails at 1,000.

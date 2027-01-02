@@ -1,54 +1,49 @@
 ---
-title: "Synapse Patterns"
+title: "Rules for the code"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# Synapse Patterns
+# Rules for the code
 
-Synapse follows the rmcp-server family patterns maintained upstream in:
+These are the rules of this repo. `cargo xtask patterns` checks many of them. Rules that all
+Dinglebear servers share are in
+[soma](https://github.com/dinglebear-ai/soma/blob/main/docs/PATTERNS.md). Change those there,
+and keep this page to what holds for Synapse.
 
-```text
-/home/jmagar/workspace/rmcp-template/docs/PATTERNS.md
-```
+## What goes where
 
-Do not copy the full family catalog back into this repo. Update the upstream
-`rmcp-template` catalog when a reusable pattern changes, then keep this file to
-Synapse-specific decisions and local exceptions.
+- Everything an app can do must also work on the command line, and the other way around. The
+  exceptions are `serve`, `mcp`, `doctor`, `watch` and `setup`, which are about Synapse itself.
+- `flux` belongs in `FluxService` and `scout` in `ScoutService`. `SynapseService` only puts them
+  together.
+- `POST /v1/synapse` stays small. New actions don't have to work there.
+- Use `foo.rs` beside a folder `foo/`, never `foo/mod.rs`.
+- Keep files short. Above 400 lines of code the check warns, and above 1,000 it fails.
+- Tests for `src/foo.rs` go in `src/foo_tests.rs`.
+- `AGENTS.md` and `GEMINI.md` must be symlinks to the `CLAUDE.md` beside them.
 
-## Local Rules
+## The plugins
 
-- Business actions keep MCP + CLI parity. REST remains a thin compatibility
-  endpoint at `POST /v1/synapse`.
-- `flux` actions live on `FluxService`; `scout` actions live on `ScoutService`.
-  `SynapseService` stays a thin facade.
-- Production Rust modules should stay below the soft line budget when a focused
-  sibling split is natural. Use `foo.rs` plus `foo/` submodules, never `mod.rs`.
-- Root and nested agent memory files use `CLAUDE.md` as source of truth;
-  `AGENTS.md` and `GEMINI.md` must be symlinks to it.
-- Plugin manifests do not carry explicit `version` fields.
-- Plugin packages ship no lifecycle hooks: no `hooks/` directory, no `hooks` key
-  in any manifest. Monitors invoke the PATH binary directly.
-- Setup is an operator command, not a hook: `<binary> setup plugin-hook` for
-  repair mode and `<binary> setup plugin-hook --no-repair` for audit mode. The
-  JSON contract includes `exit_policy`, `blocking_failures`,
-  `advisory_failures`, and `ran_repair`.
+- Plugin files must not have a `version`. The marketplace uses the commit.
+- Plugins must not have hooks: no `hooks/` folder and no `hooks` field.
+- The monitor must run `synapse` itself, not a script.
 
-## Current Local Exceptions
-
-- `scaffold_intent` is MCP-only because it depends on elicitation and skill
-  handoff semantics that do not translate to a one-shot CLI command.
-- `serve`, `mcp`, `doctor`, `watch`, and `setup` are operational CLI commands,
-  not MCP business actions.
-- `docs/sessions/` and `.full-review/` artifacts are historical working records;
-  promote accepted requirements into stable docs before treating them as current
-  guidance.
-
-## Validation
-
-Run the local pattern gate after changing architecture, docs conventions, plugin
-packaging, or action surfaces:
+Setup is a command that you run yourself:
 
 ```bash
-cargo xtask patterns
+<binary> setup plugin-hook
+<binary> setup plugin-hook --no-repair
+```
+
+Here, `<binary>` is `synapse`. The first one repairs what it can, and the second one only
+looks. Both copy Synapse into `~/.local/bin` and answer in JSON with `exit_policy`,
+`blocking_failures`, `advisory_failures`, `ran_repair` and `no_repair`. The command fails only if
+something in `blocking_failures` is left.
+
+## Check it
+
+```bash
+cargo xtask patterns            # errors fail, warnings don't
+cargo xtask patterns --strict   # warnings fail too
 ```

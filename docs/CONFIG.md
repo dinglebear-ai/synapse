@@ -1,60 +1,108 @@
 ---
-title: "synapse Configuration"
+title: "Synapse settings"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# synapse Configuration
+# Synapse settings
 
-## MCP
+You don't need any settings to use Synapse on your own computer. It looks in these places.
+What comes later wins:
 
-| Variable | Default | Purpose |
+1. The defaults below.
+2. `~/.synapse/config.toml`, or `/data/config.toml` in a container. Without that file,
+   `config.toml` in the folder you start Synapse from.
+3. `.env` in the folder you start Synapse from.
+4. `~/.synapse/.env`, or `/data/.env` in a container.
+5. Environment variables.
+
+Keep passwords in the `.env` file, and the rest in either.
+
+## The server
+
+| Environment variable | In `config.toml` under `[mcp]` | Default |
 |---|---|---|
-| `SYNAPSE_MCP_HOST` | `127.0.0.1` | HTTP bind host |
-| `SYNAPSE_MCP_PORT` | `40080` | HTTP bind port |
-| `SYNAPSE_MCP_SERVER_NAME` | `synapse` | MCP server name advertised to clients |
-| `SYNAPSE_MCP_TOKEN` | unset | Static bearer token for bearer mode |
-| `SYNAPSE_MCP_NO_AUTH` | false | Disable auth on loopback only |
-| `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` | false | Skip destructive-operation confirmation prompts |
-| `SYNAPSE_MCP_MAX_CONCURRENCY` | `50` | Maximum active API/MCP requests; `0` disables the cap |
-| `SYNAPSE_MCP_ALLOWED_HOSTS` | unset | Extra Host header values |
-| `SYNAPSE_MCP_ALLOWED_ORIGINS` | unset | Extra CORS origins |
-| `SYNAPSE_MCP_PUBLIC_URL` | unset | Public base URL for OAuth metadata; HTTPS required except loopback development |
-| `SYNAPSE_MCP_AUTH_MODE` | `bearer` | `bearer` or `oauth` |
-| `SYNAPSE_MCP_AUTH_ADMIN_EMAIL` | unset | OAuth admin email |
-| `SYNAPSE_MCP_GOOGLE_CLIENT_ID` | unset | Google OAuth client ID |
-| `SYNAPSE_MCP_GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret |
-| `SYNAPSE_MCP_AUTH_SQLITE_PATH` | appdata auth DB | OAuth SQLite database path |
-| `SYNAPSE_MCP_AUTH_KEY_PATH` | appdata JWT key | OAuth JWT signing key path |
-| `SYNAPSE_MCP_AUTH_ALLOWED_REDIRECT_URIS` | unset | Extra OAuth redirect URI patterns |
-| `SYNAPSE_MCP_AUTH_ACCESS_TOKEN_TTL_SECS` | `3600` | OAuth access-token lifetime |
-| `SYNAPSE_MCP_AUTH_REFRESH_TOKEN_TTL_SECS` | `2592000` | OAuth refresh-token lifetime |
-| `SYNAPSE_MCP_AUTH_CODE_TTL_SECS` | `300` | OAuth authorization-code lifetime |
-| `SYNAPSE_MCP_AUTH_REGISTER_REQUESTS_PER_MINUTE` | `10` | Dynamic-registration rate limit |
-| `SYNAPSE_MCP_AUTH_AUTHORIZE_REQUESTS_PER_MINUTE` | `60` | Authorization endpoint rate limit |
-| `SYNAPSE_MCP_AUTH_DISABLE_STATIC_TOKEN_WITH_OAUTH` | `true` | Reject the static token while OAuth is active |
+| `SYNAPSE_MCP_HOST` | `host` | `127.0.0.1`, this computer only. `0.0.0.0` is every network |
+| `SYNAPSE_MCP_PORT` | `port` | `40080` |
+| `SYNAPSE_MCP_SERVER_NAME` | `server_name` | `synapse` |
+| `SYNAPSE_MCP_TOKEN` | `api_token` | empty. Apps with this password can look, but not change anything |
+| `SYNAPSE_MCP_ALLOWED_HOSTS` | `allowed_hosts` | empty. Names or addresses other computers use to reach Synapse. It refuses others |
+| `SYNAPSE_MCP_ALLOWED_ORIGINS` | `allowed_origins` | empty. More websites that may call Synapse |
+| `SYNAPSE_MCP_NO_AUTH` | `no_auth` | `false`. Turns the password check off, only on your own computer |
+| `SYNAPSE_NOAUTH` | `trusted_gateway` | `false`. `true` lets everyone in if there is no password or sign-in |
+| `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` | `allow_destructive` | `false`. `true` skips the questions before a change. Synapse won't start with it on a network |
+| `SYNAPSE_MCP_YOLO` | none | Another name for the setting above. Don't give the two different values |
+| `SYNAPSE_MCP_MAX_CONCURRENCY` | `max_concurrency` | `50`. How many calls may run at once. More get the error 429. `0` is no limit |
+| `SYNAPSE_HOME` | none | `~/.synapse`. Another settings folder |
+| `RUST_LOG` | none | `info` for the server, `warn` otherwise |
+| `LOG_FORMAT` | none | empty. `json` writes the log in the terminal as JSON |
+| `NO_COLOR`, `FORCE_COLOR` | none | empty. `1` turns colors off, or always on |
 
-## Host Discovery
+Separate several hosts or websites with commas. On a network, Synapse only starts with a
+password, with sign-in, or with `SYNAPSE_NOAUTH=true`.
+[Who can use it](../README.md#who-can-use-it) explains who gets in with which settings.
 
-| Variable | Purpose |
+The log goes to the terminal, the systemd journal or `docker logs`, and to
+`~/.synapse/logs/synapse.log`.
+
+## Your servers
+
+| Environment variable | What it is |
 |---|---|
-| `SYNAPSE_HOSTS_CONFIG` | Inline host topology as a JSON array; highest priority |
-| `SYNAPSE_CONFIG_FILE` | Path to a hosts config file; used when inline hosts are unset |
+| `SYNAPSE_HOSTS_CONFIG` | Your servers as a JSON list, such as `[{"name":"nas","host":"192.168.1.20"}]` |
+| `SYNAPSE_CONFIG_FILE` | A file with your servers |
 
-Synapse loads inline hosts first (or the configuration file if inline hosts are unset), then adds SSH-discovered entries that do not replace explicit hosts. It adds the built-in `local` entry only when no host named `local` exists. Inspect `scout nodes` to verify the resolved host and protocol before selecting a target. The declared host `protocol` is authoritative; omitted protocols default to `ssh`, while the built-in `local` host explicitly selects local execution. Loopback SSH endpoints therefore retain their configured user, key, and port. Recursive SSH `Include` files are tracked for live topology refresh.
+Synapse uses the first list it finds:
 
-Per-host `exec_allowlist` entries enable explicitly trusted custom commands with a zero-argument policy. Commands that require arguments must have a built-in typed argument policy. `scoutReadRoots` and `composeSearchPaths` also constrain both endpoints of `scout beam`; sensitive paths and symlink traversal remain blocked.
+1. `SYNAPSE_HOSTS_CONFIG`
+2. The file in `SYNAPSE_CONFIG_FILE`
+3. `synapse.config.json` in the folder you start Synapse from
+4. `$XDG_CONFIG_HOME/synapse-mcp/config.json`
+5. `~/.config/synapse-mcp/config.json`
+6. `~/.synapse-mcp.json`
 
-## Auth Policy
+Then it adds the servers in `~/.ssh/config`, with the files that one includes. A server that
+is already in your list stays as it is. Last, it adds `local` for this computer, unless you
+have a server with that name.
 
-| State | Condition | Behavior |
+A server without a `protocol` is reached over SSH, also when its address is this computer. Only
+`"protocol": "local"` skips SSH. [Add your servers](../README.md#add-your-servers) shows a file
+and explains every field. Check the result with `synapse scout nodes`.
+
+## Sign-in with Google
+
+| Environment variable | In `config.toml` under `[mcp.auth]` | Default |
 |---|---|---|
-| `LoopbackDev` | loopback bind or loopback no-auth | no auth, no scopes |
-| `Mounted` bearer | non-loopback with `SYNAPSE_MCP_TOKEN` | bearer auth and scope checks |
-| `Mounted` OAuth | `SYNAPSE_MCP_AUTH_MODE=oauth` | OAuth/JWT auth and scope checks |
+| `SYNAPSE_MCP_AUTH_MODE` | `mode` | `bearer`. `oauth` turns on sign-in |
+| `SYNAPSE_MCP_PUBLIC_URL` | `public_url` | empty. Must start with `https://`, except on your own computer |
+| `SYNAPSE_MCP_GOOGLE_CLIENT_ID` | `google_client_id` | empty |
+| `SYNAPSE_MCP_GOOGLE_CLIENT_SECRET` | `google_client_secret` | empty |
+| `SYNAPSE_MCP_AUTH_ADMIN_EMAIL` | `admin_email` | empty |
+| `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` | `token_encryption_key` | empty. Sign-in doesn't start without it |
+| `SYNAPSE_MCP_AUTH_SQLITE_PATH` | `sqlite_path` | `/data/auth.db`, also outside a container |
+| `SYNAPSE_MCP_AUTH_KEY_PATH` | `key_path` | `/data/auth-jwt.pem`, also outside a container |
+| `SYNAPSE_MCP_AUTH_DISABLE_STATIC_TOKEN_WITH_OAUTH` | `disable_static_token_with_oauth` | `true`: the password stops working once sign-in is on |
+| `SYNAPSE_MCP_AUTH_ALLOWED_REDIRECT_URIS` | `allowed_client_redirect_uris` | empty. More return addresses for apps |
+| `SYNAPSE_MCP_AUTH_ACCESS_TOKEN_TTL_SECS` | `access_token_ttl_secs` | `3600`, one hour |
+| `SYNAPSE_MCP_AUTH_REFRESH_TOKEN_TTL_SECS` | `refresh_token_ttl_secs` | `2592000`, 30 days. Then you sign in again |
+| `SYNAPSE_MCP_AUTH_CODE_TTL_SECS` | `auth_code_ttl_secs` | `300`, 5 minutes to finish signing in |
+| `SYNAPSE_MCP_AUTH_REGISTER_REQUESTS_PER_MINUTE` | `register_rpm` | `10` new apps a minute |
+| `SYNAPSE_MCP_AUTH_AUTHORIZE_REQUESTS_PER_MINUTE` | `authorize_rpm` | `60` sign-ins a minute |
 
-## OAuth token encryption
+[Sign-in with Google](AUTH.md) has the steps.
 
-The upgraded authentication library requires `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` in OAuth mode. Provision a 32-byte secret (for example, `openssl rand -hex 32`), store it securely in the server environment and keep it stable across restarts. Do not expose this key or regenerate it between runs. Bearer-only mode is unchanged.
+## Docker
 
-`SYNAPSE_MCP_YOLO` is an alias of the existing loopback-only confirmation override `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`. Both default off; if explicitly configured with conflicting values, startup fails. This alias does not grant authentication scopes or change binding restrictions or any existing protected operation policy.
+The [README](../README.md#with-docker) lists the settings that only the Docker files read,
+such as `DOCKER_GID`.
+
+## npm package
+
+You only need these to test the package itself.
+
+| Environment variable | What it does |
+|---|---|
+| `SYNAPSE_RMCP_SKIP_DOWNLOAD=1` | Skips the download during install |
+| `SYNAPSE_RMCP_VERSION` or `SYNAPSE_RMCP_BINARY_VERSION` | Picks the release to download |
+| `SYNAPSE_RMCP_REPO` | Downloads from another GitHub repo |
+| `SYNAPSE_RMCP_RELEASE_BASE_URL` | Downloads from another address |

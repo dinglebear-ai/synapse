@@ -212,7 +212,7 @@ that override on non-loopback binds.
 | `NO_COLOR` | unset | Disable ANSI color in console output when set. |
 | `FORCE_COLOR` | unset | Force ANSI color even when stderr is not a TTY. |
 
-See `.env.example`, `config.example.toml`, `docs/CONFIG.md`, and `docs/ENV.md`
+See `.env.example`, `config.example.toml`, and `docs/CONFIG.md`
 for the full runtime contract.
 
 ## Build commands

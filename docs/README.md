@@ -1,76 +1,42 @@
-# Documentation index
+---
+title: "Synapse docs"
+created: 2026-05-22
+updated: 2027-01-02
+---
 
-This directory contains focused guides for operating, testing, and releasing the `synapse` MCP server.
+# Synapse docs
 
-## Start here
+Synapse lets your AI app look after your servers. New here? Read the
+[main README](../README.md) first, then [Get started](QUICKSTART.md).
 
-| Doc | Use when you want to... |
+| Page | What it helps you with |
 |---|---|
-| `QUICKSTART.md` | Run a local Synapse smoke test quickly. |
-| `ARCHITECTURE.md` | Understand the Rust module layout and layering rules. |
-| `PHILOSOPHY.md` | Understand the design principles behind the rmcp server family. |
-| `AGENTS-FIRST.md` | Build outputs and workflows that are reliable for AI agents. |
-| `PATTERNS.md` | Read the canonical long-form pattern catalog. |
+| [Get started](QUICKSTART.md) | Get Synapse running, step by step |
+| [Every tool](API.md) | An example of each tool, and what it needs |
+| [Settings](CONFIG.md) | Every setting and its default |
+| [Sign-in with Google](AUTH.md) | Let people sign in instead of sharing a password |
+| [Security](SECURITY.md) | What Synapse checks, and what you should |
+| [The web page](WEB.md) | What you can do in a browser |
+| [The plugins](../plugins/README.md) | Use Synapse as a plugin in Claude Code, Codex or Gemini |
 
-## Operations
+For people who work on the code:
 
-| Doc | Covers |
+| Page | What it helps you with |
 |---|---|
-| `DEPLOYMENT.md` | End-to-end deployment checklist. |
-| `DOCKER.md` | Docker image and Compose operations. |
-| `SYSTEMD.md` | User systemd deployment and runtime freshness checks. |
-| `CONFIG.md` | Configuration structure and auth policy summary. |
-| `ENV.md` | Environment variable reference. |
-| `OBSERVABILITY.md` | Health/status endpoints, logging, runtime checks. |
+| [Where things are](ARCHITECTURE.md) | Which file holds what, and how to add an action |
+| [Rules for the code](PATTERNS.md) | What `cargo xtask patterns` checks, and why |
+| [Rust](RUST.md) | Set up your computer to build the code |
+| [Tests](TESTING.md) | Run the tests, and try the tools against a real server |
+| [Try every change by hand](CLI_DESTRUCTIVE_SMOKE.md) | Test the commands that stop and delete things, safely |
+| [Checks and releases](CI.md) | What GitHub runs, and how a release is made |
+| [MCP registry](MCP-REGISTRY-PUBLISH-GUIDE.md) | How Synapse gets into the public list of MCP servers |
+| [Plugin packages](PLUGINS.md) | What is in the plugin folders, and how to change them |
+| [Tool contract](MCP_SCHEMA.md) | Made from the code: every action and its permission |
+| [JSON contracts](contracts/README.md) | The shape of a plan for a new server |
+| [Scripts](../scripts/README.md), [xtask](../xtask/README.md) | Small programs that help with the repo |
 
-## Development and quality
+If a page and the code disagree, the code is right.
 
-| Doc | Covers |
-|---|---|
-| `JUSTFILE.md` | `just` recipes and local operator commands. |
-| `XTASKS.md` | `cargo xtask` automation. |
-| `PRE-COMMIT.md` | Lefthook and fast local guardrails. |
-| `CI.md` | Local CI parity and release gates. |
-| `TESTING.md` | Rust tests, route tests, live MCP tests. |
-| `MCPORTER.md` | Live MCP tool/resource testing and CLI generation. |
-| `SCRIPTS.md` | Script categories and maintenance contract. |
-| `DOCS.md` | Documentation generation and references. |
-
-## Surfaces
-
-| Doc | Covers |
-|---|---|
-| `API.md` | REST and HTTP endpoints. |
-| `WEB.md` | Optional static Next.js web UI. |
-| `AUTH.md` | Authentication flows, token modes, and scope behavior. |
-| `SECURITY.md` | End-to-end trust boundaries, runner policy, SSH/path safety, and verification. |
-| `PLUGINS.md` | Claude/Codex/Gemini plugin packaging. |
-| `MCP_SCHEMA.md` | Generated MCP tool schema/action contract. |
-| `MCP-REGISTRY-PUBLISH-GUIDE.md` | MCP registry publishing guidance. |
-
-## Directories
-
-| Directory | Contents |
-|---|---|
-| `generated/` | Machine-produced artefacts committed for CI/API compatibility (e.g. `openapi.json`). |
-| `contracts/` | Durable JSON Schema and compatibility contracts. |
-| `specs/` | Design specs and handoff documents for MCP-only wizard flows. |
-| `sessions/` | Saved session notes and agent handoff records. |
-| `references/` | Snapshots of external specifications and tooling docs (MCP spec, registry, etc.). |
-
-## Keeping docs current
-
-- Update focused docs when changing commands, scripts, routes, deployment, or plugin behavior.
-- Update `docs/PATTERNS.md` when a reusable repo-family pattern changes.
-- Regenerate schema docs after action changes:
-  ```bash
-  just schema-docs
-  ```
-- Refresh ignored external references when needed:
-  ```bash
-  scripts/refresh-docs.sh
-  ```
-- Validate before pushing:
-  ```bash
-  scripts/pre-release-check.sh
-  ```
+`sessions/`, `specs/` and `superpowers/` hold old notes and plans. `references/`, if you have
+it, holds copies of other projects' docs, which `scripts/refresh-docs.sh` downloads. Don't
+use either as instructions. `generated/` is made from the code.

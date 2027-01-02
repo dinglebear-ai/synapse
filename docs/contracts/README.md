@@ -1,18 +1,17 @@
 # JSON contracts
 
-Machine-readable contracts for template handoff payloads and generated artifacts.
+`scaffold-intent.schema.json` describes a plan for a new MCP server, as JSON. It is shared by all
+Dinglebear servers. Synapse itself doesn't make such plans. The plan is only a plan: it gives
+nobody permission to change files.
 
-## Scaffold intent
+Two plans as examples:
 
-- Schema: `scaffold-intent.schema.json`
-- Examples:
-  - `examples/scaffold-intent-upstream-client.json`
-  - `examples/scaffold-intent-application-platform.json`
-- Spec: `../specs/scaffold-intent-handoff.md`
+- `examples/scaffold-intent-upstream-client.json`
+- `examples/scaffold-intent-application-platform.json`
 
-`rmcp_template_scaffold_intent` is returned by the MCP-only `scaffold_intent` elicitation action and consumed by the `scaffold-project` skill. The payload is intent only; it is not permission to mutate files.
+The [notes on how it was designed](../specs/scaffold-intent-handoff.md) say more.
 
-Validate with:
+Check the schema and the examples with:
 
 ```bash
 just scaffold-contract-check
