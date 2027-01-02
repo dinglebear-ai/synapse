@@ -78,7 +78,7 @@ fn names(folder: &Folder) -> Vec<&str> {
 
 #[test]
 fn an_address_says_the_same_both_ways() {
-    for path in ["/", "/srv", "/srv/My films (2)/é #1?.mkv", "/a/%2e%2e"] {
+    for path in ["/", "/srv", "/srv/My films (2)/\u{e9} #1?.mkv", "/a/%2e%2e"] {
         let uri = uri_of("my nas", path);
         let expected = Address::Path {
             server: "my nas".into(),
@@ -161,7 +161,7 @@ async fn a_folder_lists_files_and_says_what_it_leaves_out() {
     let outside = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("zoo")).unwrap();
     std::fs::create_dir(dir.path().join(".ssh")).unwrap();
-    for name in ["b.txt", "A file (1).md", "é.log", ".env", "server.key"] {
+    for name in ["b.txt", "A file (1).md", "\u{e9}.log", ".env", "server.key"] {
         std::fs::write(dir.path().join(name), "hello").unwrap();
     }
     symlink(outside.path(), dir.path().join("link")).unwrap();
@@ -177,7 +177,7 @@ async fn a_folder_lists_files_and_says_what_it_leaves_out() {
             .unwrap();
         assert_eq!(
             names(&folder),
-            ["zoo", "A file (1).md", "b.txt", "é.log"],
+            ["zoo", "A file (1).md", "b.txt", "\u{e9}.log"],
             "{server}"
         );
         assert_eq!(
