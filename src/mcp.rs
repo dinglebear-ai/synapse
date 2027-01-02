@@ -4,6 +4,7 @@
 //! prompt templates, and dispatch shims. Application state lives in `crate::server`.
 
 mod atomic;
+mod files;
 pub mod help;
 mod help_topics;
 mod icons;

@@ -414,6 +414,9 @@ impl SshExecutor for SshPool {
             command.arg(*arg);
         }
         command
+            // Else it takes the input of this process, which over stdio is the
+            // MCP client's connection.
+            .stdin(openssh::Stdio::null())
             .stdout(openssh::Stdio::piped())
             .stderr(openssh::Stdio::piped());
 
@@ -471,6 +474,17 @@ impl SshExecutor for SshPool {
         dest_path: &str,
     ) -> Result<u64> {
         super::transfer::transfer_file(self, source_host, source_path, dest_host, dest_path).await
+    }
+
+    async fn run_python(
+        &self,
+        host: &HostConfig,
+        program: &'static str,
+        args: &[&str],
+        max_bytes: usize,
+        within: Duration,
+    ) -> Result<Vec<u8>> {
+        super::transfer::run_python(self, host, program, args, max_bytes, within).await
     }
 }
 

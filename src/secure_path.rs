@@ -78,7 +78,8 @@ fn open_beneath_by_part(
         let next = openat(
             current.as_ref().unwrap_or(dir),
             *parent,
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            // It only has to let others through, not to be listed.
+            OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
         )?;
         current = Some(next);
@@ -89,6 +90,51 @@ fn open_beneath_by_part(
         flags | OFlags::NOFOLLOW,
         mode,
     )
+}
+
+/// Open `relative` below the folder `root` to look at it: a folder to list, or
+/// a file to read. Neither may have a symlink anywhere in it, and nothing but a
+/// folder or a regular file is opened, so a pipe can't keep the caller waiting.
+#[cfg(target_os = "linux")]
+pub(crate) fn open_for_browsing(root: &str, relative: &str) -> rustix::io::Result<OwnedFd> {
+    use rustix::fs::{FileType, fstat};
+
+    let slash = open(
+        "/",
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let or_here = |path: &str| {
+        let path = path.trim_matches('/');
+        if path.is_empty() { "." } else { path }.to_owned()
+    };
+    let root = open_beneath(
+        &slash,
+        Path::new(&or_here(root)),
+        OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let relative = or_here(relative);
+    let opened = |flags: OFlags| {
+        open_beneath(
+            &root,
+            Path::new(&relative),
+            flags | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+    };
+    // O_PATH looks without opening, which a device or a pipe would notice.
+    let kind = |fd: &OwnedFd| fstat(fd).map(|it| FileType::from_raw_mode(it.st_mode));
+    let allowed = |kind: FileType| matches!(kind, FileType::Directory | FileType::RegularFile);
+    if !allowed(kind(&opened(OFlags::PATH)?)?) {
+        return Err(rustix::io::Errno::NODEV);
+    }
+    let fd = opened(OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY)?;
+    // It may have been replaced in between.
+    if !allowed(kind(&fd)?) {
+        return Err(rustix::io::Errno::NODEV);
+    }
+    Ok(fd)
 }
 
 #[cfg(target_os = "linux")]

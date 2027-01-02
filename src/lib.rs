@@ -40,6 +40,7 @@ pub mod runtime_budget;
 pub mod scaffold;
 pub mod scout;
 pub mod scout_service;
+pub(crate) mod secrets;
 pub(crate) mod secure_path;
 pub mod server;
 pub mod ssh;

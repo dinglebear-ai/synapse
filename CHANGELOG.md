@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Apps that can show folders, such as Labby, can open the folders in each server's `scoutReadRoots` and read the files in them. Nothing can be changed or deleted this way, and files that usually hold secrets are left out.
 - Add a logo, a README banner and an icon for every kind of tool. MCP apps now show them for the server and its tools.
 - Expose 60 typed MCP tools across Flux and Scout. Refresh tool discovery after upgrading. The previous routers remain callable for compatibility.
 - Native Apple Silicon release artifacts and Claude/Codex local MCP plugin packs.
@@ -47,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Synapse refuses more files that usually hold secrets, in every tool: saved sign-ins of AWS, Docker, Git, npm and others, password stores, shell histories, `/etc/shadow`, and names such as `db_password.txt` or `api_key`. Only SSH keys, `.env` and PEM files were refused before. `.env.example` and the like are fine now.
+- Synapse no longer stops when an app on the same computer asks it for several things on SSH servers at once. The SSH program took part of what the app sent.
 - Retire the obsolete spin/RSA advisory exceptions. Cargo Deny now rejects every yanked dependency, and Cargo Audit has no ignored advisory.
 
 - Container list/search return a bounded inventory prefix, total observed matching count, and explicit truncated/returned metadata; partial host failures remain separate.

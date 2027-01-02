@@ -12,6 +12,7 @@
 //! | `synapse://activity` | Recent cross-transport action audit events | live from AppState |
 //! | `synapse://help/flux` | Flux full help text (markdown) | static |
 //! | `synapse://help/scout` | Scout full help text (markdown) | static |
+//! | `synapse://files` | Allowed folders of the servers | live, see `files.rs` |
 //!
 //! Wire [`list_resources`] and [`read_resource`] from `rmcp_server.rs`.
 
@@ -45,6 +46,7 @@ pub const ALL_URIS: &[&str] = &[
     URI_ACTIVITY,
     URI_HELP_FLUX,
     URI_HELP_SCOUT,
+    "synapse://files",
 ];
 
 // ── Resource metadata ─────────────────────────────────────────────────────────
@@ -100,6 +102,7 @@ pub fn all_resources() -> Vec<Resource> {
             "Full scout tool help text in markdown",
             "text/markdown",
         ),
+        super::files::root_resource(),
     ]
 }
 
@@ -154,10 +157,11 @@ fn json_resource(value: Value, uri: &str) -> Result<ResourceContents> {
 }
 
 pub fn requires_read_scope(uri: &str) -> bool {
-    matches!(
-        uri,
-        URI_HOSTS | URI_COMPOSE_PROJECTS | URI_STATUS | URI_ACTIVITY
-    )
+    super::files::owns(uri)
+        || matches!(
+            uri,
+            URI_HOSTS | URI_COMPOSE_PROJECTS | URI_STATUS | URI_ACTIVITY
+        )
 }
 
 async fn read_hosts_resource(state: &AppState) -> Result<ResourceContents> {
