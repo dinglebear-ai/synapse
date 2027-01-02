@@ -74,7 +74,6 @@ fn compose_status_tells_empty_failed_and_cut_off_apart() {
     };
     assert!(render(0, "").contains("No containers are running."));
     assert!(render(0, "[]").contains("No containers are running."));
-    assert!(render(1, "").contains("✗ Failed (exit code 1)"));
     assert!(
         render(0, "{\"Service\":\"web\",\"State\":\"running\"}\n{\"Serv")
             .contains("some containers are missing")
@@ -119,5 +118,27 @@ fn compose_logs_tells_empty_and_failed_apart() {
         )
     };
     assert!(render(0).contains("No logs found."));
-    assert!(render(1).contains("✗ Failed (exit code 1)"));
+}
+
+#[test]
+fn compose_answers_say_why_the_command_failed() {
+    for render in [
+        render_compose_status_markdown as fn(&serde_json::Value) -> String,
+        render_compose_logs_markdown,
+        render_compose_up_markdown,
+    ] {
+        let answer = |exit_code: Option<i64>| {
+            render(&json!({
+                "host": "nas", "project": "myapp", "exit_code": exit_code,
+                "stderr": "no such service: web"
+            }))
+        };
+        let failed = answer(Some(1));
+        assert!(failed.contains("✗ Failed (exit code 1)"), "{failed}");
+        assert!(failed.contains("no such service: web"), "{failed}");
+
+        let killed = answer(None);
+        assert!(killed.contains("✗ Failed (it was stopped"), "{killed}");
+        assert!(killed.contains("no such service: web"), "{killed}");
+    }
 }

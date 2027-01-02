@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The normal (text) answers for `docker df`, `images`, `networks` and `volumes`, `host status`, `resources` and `ports`, and `compose list`, `status`, `up`, `down` and `restart` show the real result. They said "Docker unavailable", "Offline" or 0 even when everything worked, and hid why a Compose command failed.
 - `flux_host_ports` lists the ports of your containers. It was always empty. `flux_container_list` now has a `ports` list too.
 - `scout_logs_dmesg` works. It used an option that `dmesg` doesn't have.
+- A long `dmesg`, `syslog` or `auth` log keeps its newest lines. Over 16 KB it kept the oldest, and the newest were missing.
 - A command that Synapse runs on its own computer can no longer read the messages of the app that started Synapse.
 - Map `scout ps sort=mem` to GNU `ps`'s `%mem` field and report command failures instead of returning empty successful results.
 - List every `flux host` subaction in the MCP tool description used by catalog discovery.

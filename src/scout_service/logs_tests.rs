@@ -121,9 +121,9 @@ impl SshExecutor for FallbackExec {
         _program: &str,
         args: &[&str],
     ) -> anyhow::Result<CommandOutput> {
-        // Check if the last arg (the log path) matches primary
-        let path_arg = args.last().copied().unwrap_or("");
-        if self.primary_fails && path_arg == self.primary_path {
+        // Check if the command reads the primary log
+        let reads_primary = args.iter().any(|arg| arg.ends_with(self.primary_path));
+        if self.primary_fails && reads_primary {
             return Ok(CommandOutput {
                 stdout: String::new(),
                 stderr: format!(
@@ -384,34 +384,71 @@ fn dmesg_returns_permission_error_gracefully() {
     assert!(result["help"].as_str().unwrap().contains("CAP_SYSLOG"));
 }
 
-/// The fixed `awk` program has to keep the newest lines, filter by plain text,
-/// and fail when `dmesg` fails, so it runs here against a stand-in `dmesg`.
+/// Run the fixed `awk` program for real.
+#[cfg(unix)]
+fn run_awk(command: &str, lines: &str, grep: &str) -> (bool, String) {
+    let out = std::process::Command::new("env")
+        .args([
+            "LC_ALL=C",
+            "awk",
+            super::NEWEST_LINES_AWK,
+            command,
+            lines,
+            grep,
+        ])
+        .output()
+        .unwrap();
+    (out.status.success(), String::from_utf8(out.stdout).unwrap())
+}
+
 #[cfg(unix)]
 #[test]
-fn dmesg_awk_keeps_the_newest_matching_lines() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = tempfile::tempdir().unwrap();
-    let dmesg = dir.path().join("dmesg");
-    let run = |script: &str, lines: &str, grep: &str| {
-        std::fs::write(&dmesg, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&dmesg, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = format!("{}:/usr/bin:/bin", dir.path().display());
-        let out = std::process::Command::new("awk")
-            .args([super::DMESG_TAIL_AWK, lines, grep])
-            .env("PATH", path)
-            .output()
-            .unwrap();
-        (out.status.success(), String::from_utf8(out.stdout).unwrap())
-    };
+fn awk_keeps_the_newest_matching_lines() {
     let log = "printf 'one\\ntwo usb\\nthree\\nfour a.b\\nfive usb\\n'";
 
-    assert_eq!(run(log, "2", ""), (true, "four a.b\nfive usb\n".into()));
-    assert_eq!(run(log, "9", "usb"), (true, "two usb\nfive usb\n".into()));
-    assert_eq!(run(log, "1", "usb"), (true, "five usb\n".into()));
-    assert_eq!(run(log, "9", "a.b"), (true, "four a.b\n".into()));
-    assert_eq!(run(log, "9", "a+b"), (true, String::new()));
-    assert!(!run("echo denied >&2; exit 1", "9", "").0);
+    assert_eq!(run_awk(log, "2", ""), (true, "four a.b\nfive usb\n".into()));
+    assert_eq!(
+        run_awk(log, "5", "usb"),
+        (true, "two usb\nfive usb\n".into())
+    );
+    assert_eq!(run_awk(log, "1", "usb"), (true, "five usb\n".into()));
+    assert_eq!(run_awk(log, "9", "a.b"), (true, "four a.b\n".into()));
+    assert_eq!(run_awk(log, "9", "a+b"), (true, String::new()));
+    assert_eq!(run_awk(log, "9", "--version"), (true, String::new()));
+    assert!(!run_awk("echo denied >&2; exit 1", "9", "").0);
+}
+
+#[cfg(unix)]
+#[test]
+fn awk_drops_the_oldest_lines_when_there_is_too_much_text() {
+    use crate::runtime_budget::SERVICE_TEXT_FIELD_BYTE_CAP;
+
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    for (filler, wide) in [("x", 160), ("é", 80)] {
+        let text: String = (1..=500)
+            .map(|n| format!("{n:04} {}\n", filler.repeat(wide)))
+            .collect();
+        std::fs::write(&log, text).unwrap();
+        let (ok, out) = run_awk(&format!("cat '{}'", log.display()), "500", "");
+
+        assert!(ok);
+        assert!(out.len() < SERVICE_TEXT_FIELD_BYTE_CAP, "{}", out.len());
+        assert!(out.len() > 14_000, "{}", out.len());
+        assert!(out.starts_with("[truncated]\n"), "{}", &out[..40]);
+        assert!(out.lines().last().unwrap().starts_with("0500 "));
+        let numbers: Vec<u32> = out
+            .lines()
+            .skip(1)
+            .map(|line| line[..4].parse().unwrap())
+            .collect();
+        assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1));
+    }
+
+    // One huge line is still returned. The exec layer cuts it.
+    std::fs::write(&log, format!("old\n{}\n", "y".repeat(20_000))).unwrap();
+    let (_, out) = run_awk(&format!("cat '{}'", log.display()), "9", "");
+    assert_eq!(out.len(), "[truncated]\n".len() + 20_001);
 }
 
 // ─── auth tests ──────────────────────────────────────────────────────────────

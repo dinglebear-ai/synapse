@@ -380,12 +380,13 @@ fn render_log_markdown(title: &str, data: &Value) -> String {
         .or_else(|| data.get("grep"))
         .and_then(|v| v.as_str());
     let timestamp = format_timestamp();
-    let truncated = data
-        .get("truncated")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    // A line of its own says that the log was cut for its size.
+    let truncated = logs.lines().any(|line| line == "[truncated]");
 
-    let actual_lines = logs.lines().filter(|l| !l.trim().is_empty()).count();
+    let actual_lines = logs
+        .lines()
+        .filter(|line| !line.trim().is_empty() && *line != "[truncated]")
+        .count();
     let filter_part = grep_filter
         .map(|f| format!(" | Filter: {f}"))
         .unwrap_or_default();

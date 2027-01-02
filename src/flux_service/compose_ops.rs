@@ -113,6 +113,7 @@ pub async fn status_on_host(
         "project": project_name,
         "output": out.stdout.trim(),
         "exit_code": out.exit_code,
+        "stderr": out.stderr.trim(),
     }))
 }
 
@@ -288,6 +289,7 @@ pub async fn logs_on_host(
         "project": project_name,
         "logs": out.stdout.trim(),
         "exit_code": out.exit_code,
+        "stderr": out.stderr.trim(),
     }))
 }
 

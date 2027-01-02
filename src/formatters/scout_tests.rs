@@ -114,3 +114,12 @@ fn logs_say_why_dmesg_was_refused() {
     );
     assert!(output.contains("dmesg requires root"), "{output}");
 }
+
+#[test]
+fn logs_say_when_they_were_cut() {
+    let render = |output: &str| {
+        render_scout_syslog_markdown(&json!({"host": "nas", "lines": 9, "output": output}))
+    };
+    assert!(render("a\nb").contains("Returned: 2 | truncated: no"));
+    assert!(render("[truncated]\na\nb").contains("Returned: 2 | truncated: yes"));
+}

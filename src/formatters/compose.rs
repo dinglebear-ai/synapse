@@ -168,8 +168,8 @@ pub fn render_compose_status_markdown(data: &Value) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim();
-    if let Some(code) = failed_exit_code(data) {
-        return format!("{title}\n\n✗ Failed (exit code {code})");
+    if let Some(failure) = compose_failure(data) {
+        return format!("{title}\n{failure}");
     }
     if output.is_empty() {
         return format!("{title}\n\nNo containers are running.");
@@ -229,13 +229,6 @@ pub fn render_compose_status_markdown(data: &Value) -> String {
     lines.join("\n")
 }
 
-/// The exit code of a compose command that failed.
-fn failed_exit_code(data: &Value) -> Option<i64> {
-    data.get("exit_code")
-        .and_then(Value::as_i64)
-        .filter(|code| *code != 0)
-}
-
 /// The published ports of a service, such as `8080→80`. Docker lists a port
 /// once for IPv4 and once for IPv6, and port 0 when it isn't published.
 fn published_ports(service: &Value) -> String {
@@ -282,20 +275,31 @@ pub fn render_compose_restart_markdown(data: &Value) -> String {
 }
 
 /// Say whether a compose command worked, with the last lines it printed.
-///
-/// Expects `{"host", "project", "succeeded", "exit_code", "stdout", "stderr"}`.
 /// Compose reports its progress on stderr, also when all goes well.
 fn render_compose_result(title: &str, data: &Value) -> String {
-    const LAST_LINES: usize = 30;
+    let result = compose_failure(data).unwrap_or_else(|| format!("✓ Done{}", last_lines(data)));
+    format!(
+        "{title} for {} on {}\n{result}",
+        str_field(data, "project"),
+        str_field(data, "host")
+    )
+}
 
-    let verdict = if data.get("succeeded").and_then(Value::as_bool) == Some(true) {
-        "✓ Done".to_owned()
-    } else {
-        match data.get("exit_code").and_then(Value::as_i64) {
-            Some(code) => format!("✗ Failed (exit code {code})"),
-            None => "✗ Failed".to_owned(),
-        }
+/// What went wrong, if a compose command didn't end with exit code 0. The code
+/// is null when something stopped the command.
+fn compose_failure(data: &Value) -> Option<String> {
+    let reason = match data.get("exit_code").and_then(Value::as_i64) {
+        Some(0) => return None,
+        Some(code) => format!("exit code {code}"),
+        None => "it was stopped before it was done".to_owned(),
     };
+    Some(format!("✗ Failed ({reason}){}", last_lines(data)))
+}
+
+/// The last lines a compose command printed, in a code block after an empty
+/// line, or nothing when it printed nothing.
+fn last_lines(data: &Value) -> String {
+    const LIMIT: usize = 30;
     let printed: Vec<&str> = ["stdout", "stderr"]
         .iter()
         .filter_map(|key| data.get(*key).and_then(Value::as_str))
@@ -303,18 +307,11 @@ fn render_compose_result(title: &str, data: &Value) -> String {
         .map(str::trim_end)
         .filter(|line| !line.is_empty())
         .collect();
-
-    let mut output = format!(
-        "{title} for {} on {}\n{verdict}",
-        str_field(data, "project"),
-        str_field(data, "host")
-    );
-    if !printed.is_empty() {
-        let last = &printed[printed.len().saturating_sub(LAST_LINES)..];
-        output.push_str("\n\n");
-        output.push_str(&markdown_code_block(None, &last.join("\n")));
+    if printed.is_empty() {
+        return String::new();
     }
-    output
+    let last = &printed[printed.len().saturating_sub(LIMIT)..];
+    format!("\n\n{}", markdown_code_block(None, &last.join("\n")))
 }
 
 /// Format compose logs as markdown.
@@ -322,12 +319,11 @@ pub fn render_compose_logs_markdown(data: &Value) -> String {
     let project = str_field(data, "project");
     let host = str_field(data, "host");
     let logs_raw = data.get("logs").and_then(|v| v.as_str()).unwrap_or("");
+    if let Some(failure) = compose_failure(data) {
+        return format!("Container Logs for {project} on {host}\n{failure}");
+    }
     if logs_raw.is_empty() {
-        let result = match failed_exit_code(data) {
-            Some(code) => format!("✗ Failed (exit code {code})"),
-            None => "No logs found.".to_owned(),
-        };
-        return format!("Container Logs for {project} on {host}\n\n{result}");
+        return format!("Container Logs for {project} on {host}\n\nNo logs found.");
     }
     let log_lines: Vec<&str> = logs_raw.lines().collect();
     let timestamp = format_timestamp();

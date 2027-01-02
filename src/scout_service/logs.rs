@@ -7,11 +7,11 @@
 //!
 //! # Command shapes (mirrors synapse-mcp scout-logs.ts)
 //!
-//! - `syslog`  → `tail -n <lines> /var/log/syslog` (fallback: `/var/log/messages`)
+//! - `syslog`  → the newest lines of `tail -n <lines> /var/log/syslog` (fallback: `/var/log/messages`)
 //! - `journal` → `journalctl -n <lines> --no-pager [-u <unit>] [-p <priority>]
 //!                             [--since <since>] [--until <until>]`
-//! - `dmesg`   → `awk` keeps the newest lines of `dmesg --color=never` (permission errors → helpful message)
-//! - `auth`    → `tail -n <lines> /var/log/auth.log` (fallback: `/var/log/secure`)
+//! - `dmesg`   → the newest lines of `dmesg --color=never` (permission errors → helpful message)
+//! - `auth`    → the newest lines of `tail -n <lines> /var/log/auth.log` (fallback: `/var/log/secure`)
 //!
 //! # Security (S-H3)
 //!
@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 mod tests;
 
 use crate::flux_service::host::{HostExec, LocalExec, RemoteExec, is_local_host};
-use crate::ssh::SshExecutor;
+use crate::ssh::{CommandOutput, SshExecutor};
 use crate::synapse::HostConfig;
 
 // ─── journalctl arg validators (S-H3) ────────────────────────────────────────
@@ -138,13 +138,12 @@ pub async fn syslog(
     grep: Option<&str>,
 ) -> Result<Value> {
     let lines = lines.clamp(1, MAX_LINES);
-    let lines_s = lines.to_string();
 
     // Try /var/log/syslog first, fall back to /var/log/messages.
     let output = run_tail_with_fallback(
         host,
         executor,
-        &lines_s,
+        lines,
         "/var/log/syslog",
         "/var/log/messages",
     )
@@ -245,31 +244,64 @@ pub async fn journal(
 
 // ─── dmesg ───────────────────────────────────────────────────────────────────
 
-/// Prints the newest `ARGV[1]` lines of `dmesg` that contain `ARGV[2]`, and
-/// fails when `dmesg` fails. Everything is in `BEGIN`, so `awk` never opens its
+/// Reads the log the command `ARGV[1]` prints, and prints its newest lines: at
+/// most `ARGV[2]`, only those that contain `ARGV[3]`, and about 15,000 bytes.
+/// It fails when the command fails.
+///
+/// The exec layer keeps the *first* 16 KiB of an answer, which are the oldest
+/// lines, so the cut has to happen on the host. A first line `[truncated]` says
+/// that older lines were left out for their size. The command is always one of
+/// ours with a number in it: nothing from the caller may go in there, because
+/// `awk` hands it to a shell. Everything is in `BEGIN`, so `awk` never opens its
 /// arguments as files.
-const DMESG_TAIL_AWK: &str = r#"BEGIN {
-  keep = ARGV[1] + 0; want = ARGV[2]; seen = 0
-  command = "dmesg --color=never"
+const NEWEST_LINES_AWK: &str = r#"BEGIN {
+  command = ARGV[1]; keep = ARGV[2] + 0; want = ARGV[3]; seen = 0
   while ((command | getline line) > 0)
     if (want == "" || index(line, want)) kept[seen++ % keep] = line
   failed = close(command)
-  for (i = (seen > keep ? seen - keep : 0); i < seen; i++) print kept[i % keep]
+  oldest = (seen > keep ? seen - keep : 0)
+  size = 0
+  for (first = seen; first > oldest; first--) {
+    size += length(kept[(first - 1) % keep]) + 1
+    if (size > 15000 && first < seen) break
+  }
+  if (first > oldest) print "[truncated]"
+  for (i = first; i < seen; i++) print kept[i % keep]
   exit (failed != 0)
 }"#;
+
+/// Run one of our own log commands on `host` and return its newest lines.
+async fn newest_lines(
+    host: &HostConfig,
+    executor: &dyn SshExecutor,
+    command: &str,
+    lines: u32,
+    grep: Option<&str>,
+) -> Result<CommandOutput> {
+    let lines = lines.to_string();
+    // LC_ALL=C: count bytes, and take any byte in a log as it is.
+    let args = [
+        "LC_ALL=C",
+        "awk",
+        NEWEST_LINES_AWK,
+        command,
+        &lines,
+        grep.unwrap_or(""),
+    ];
+    if is_local_host(host) {
+        LocalExec.run("env", &args).await
+    } else {
+        RemoteExec { executor, host }.run("env", &args).await
+    }
+}
 
 /// Read the kernel ring buffer via `dmesg --color=never`.
 ///
 /// Permission errors (kernel 3.5+ restriction) are caught and returned as a
 /// structured help message rather than hard-failing.
 ///
-/// # Only the newest lines travel
-///
-/// `dmesg` can't limit its own output (util-linux has no `--lines`), and the
-/// exec layer keeps the first 16 KiB, which are the oldest lines. So a fixed
-/// `awk` program reads `dmesg` on the host and prints only the newest lines
-/// that match. The number and the filter are arguments of `awk`, never part of
-/// its program or of a shell command.
+/// `dmesg` can't limit its own output (util-linux has no `--lines`), so
+/// [`NEWEST_LINES_AWK`] does.
 pub async fn dmesg(
     host: &HostConfig,
     executor: &dyn SshExecutor,
@@ -277,14 +309,7 @@ pub async fn dmesg(
     grep: Option<&str>,
 ) -> Result<Value> {
     let lines = lines.clamp(1, MAX_LINES);
-    let lines_s = lines.to_string();
-    let args = [DMESG_TAIL_AWK, lines_s.as_str(), grep.unwrap_or("")];
-
-    let run_result = if is_local_host(host) {
-        LocalExec.run("awk", &args).await
-    } else {
-        RemoteExec { executor, host }.run("awk", &args).await
-    };
+    let run_result = newest_lines(host, executor, "dmesg --color=never", lines, grep).await;
 
     match run_result {
         Err(e) => {
@@ -353,12 +378,11 @@ pub async fn auth(
     grep: Option<&str>,
 ) -> Result<Value> {
     let lines = lines.clamp(1, MAX_LINES);
-    let lines_s = lines.to_string();
 
     let output = run_tail_with_fallback(
         host,
         executor,
-        &lines_s,
+        lines,
         "/var/log/auth.log",
         "/var/log/secure",
     )
@@ -376,23 +400,17 @@ pub async fn auth(
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
-/// Run `tail -n <lines> <primary>`, falling back to `tail -n <lines> <fallback>`
-/// if the primary path fails with a "not found" or "no such file" error.
+/// Return the newest lines of the log `primary`, or of `fallback` if there is no
+/// such file. Both paths are our own, never the caller's.
 async fn run_tail_with_fallback(
     host: &HostConfig,
     executor: &dyn SshExecutor,
-    lines: &str,
-    primary: &str,
-    fallback: &str,
+    lines: u32,
+    primary: &'static str,
+    fallback: &'static str,
 ) -> Result<String> {
-    let args_primary = &["-n", lines, primary];
-    let primary_result = if is_local_host(host) {
-        LocalExec.run("tail", args_primary).await
-    } else {
-        RemoteExec { executor, host }
-            .run("tail", args_primary)
-            .await
-    };
+    let command = format!("tail -n {lines} {primary}");
+    let primary_result = newest_lines(host, executor, &command, lines, None).await;
 
     match primary_result {
         Ok(out) if out.exit_code == Some(0) => return Ok(out.stdout),
@@ -420,14 +438,8 @@ async fn run_tail_with_fallback(
     }
 
     // Fallback path
-    let args_fallback = &["-n", lines, fallback];
-    let out = if is_local_host(host) {
-        LocalExec.run("tail", args_fallback).await?
-    } else {
-        RemoteExec { executor, host }
-            .run("tail", args_fallback)
-            .await?
-    };
+    let command = format!("tail -n {lines} {fallback}");
+    let out = newest_lines(host, executor, &command, lines, None).await?;
     if !out.success() {
         bail!(
             "tail fallback failed for {fallback} on {} (exit {:?}): {}",
