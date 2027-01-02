@@ -14,10 +14,12 @@ use lab_auth::AuthContext;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, GetPromptRequestParams,
-        GetPromptResponse, Implementation, ListPromptsResult, ListResourcesResult, ListToolsResult,
-        PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
-        ReadResourceResult, ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, CallToolResult, CustomRequest, CustomResult,
+        DiscoverResult, GetPromptRequestParams, GetPromptResponse, Implementation,
+        InitializeRequestParams, InitializeResult, ListPromptsResult, ListResourcesResult,
+        ListToolsResult, PaginatedRequestParams, ReadResourceDirectoryRequestParams,
+        ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ServerCapabilities,
+        ServerConfig, Tool,
     },
     service::{Peer, RequestContext},
 };
@@ -28,7 +30,7 @@ use crate::actions::{SynapseAction, required_scope_for_parsed_action};
 use crate::server::{AppState, AuthPolicy};
 
 use super::{
-    atomic, prompts, resources,
+    atomic, files, prompts, resources,
     response::{
         render_mcp_tool_output, tool_error_result, tool_result_from_text,
         validate_response_format_arg,
@@ -277,6 +279,11 @@ impl ServerHandler for SynapseRmcpServer {
         {
             check_scope(auth, crate::actions::READ_SCOPE, &request.uri)?;
         }
+        if files::owns(&request.uri) {
+            let contents = files::read(&self.state, &request.uri).await;
+            self.note_files("files.read", &request.uri, contents.as_ref().err());
+            return Ok(ReadResourceResult::new(vec![contents?]).into());
+        }
         let contents = resources::read_resource(&request.uri, &self.state)
             .await
             .map_err(|e| {
@@ -287,6 +294,47 @@ impl ServerHandler for SynapseRmcpServer {
                 }
             })?;
         Ok(ReadResourceResult::new(vec![contents]).into())
+    }
+
+    // ── files on servers ──────────────────────────────────────────────────────
+
+    async fn read_resource_directory(
+        &self,
+        request: ReadResourceDirectoryRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        self.require_files_scope(&context)?;
+        let listed = files::list(&self.state, &request.uri, request.cursor.as_deref()).await;
+        self.note_files("files.list", &request.uri, listed.as_ref().err());
+        listed
+    }
+
+    async fn on_custom_request(
+        &self,
+        request: CustomRequest,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CustomResult, ErrorData> {
+        let method = request.method.as_str();
+        if !matches!(method, files::STAT | "resources/write" | "resources/delete") {
+            return Err(ErrorData::new(
+                rmcp::model::ErrorCode::METHOD_NOT_FOUND,
+                method.to_owned(),
+                None,
+            ));
+        }
+        self.require_files_scope(&context)?;
+        let uri = request
+            .params
+            .as_ref()
+            .and_then(|params| params.get("uri"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| ErrorData::invalid_params("uri is required", None))?;
+        if method != files::STAT {
+            return Err(files::read_only(uri));
+        }
+        let found = files::stat(&self.state, uri).await;
+        self.note_files("files.stat", uri, found.as_ref().err());
+        found.map(CustomResult::new)
     }
 
     // ── prompts ───────────────────────────────────────────────────────────────
@@ -313,8 +361,10 @@ impl ServerHandler for SynapseRmcpServer {
 
     // ── server info ───────────────────────────────────────────────────────────
 
+    /// What the SDK checks requests against, which is wider than what clients
+    /// are told: see [`files::open_directory_read`].
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(
+        let mut info = ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
@@ -327,7 +377,50 @@ impl ServerHandler for SynapseRmcpServer {
                 env!("CARGO_PKG_VERSION"),
             )
             .with_icons(super::icons::server_icons()),
-        )
+        );
+        files::open_directory_read(&mut info.capabilities);
+        info
+    }
+
+    async fn initialize(
+        &self,
+        request: InitializeRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<InitializeResult, ErrorData> {
+        context.peer.set_peer_info(request.clone());
+        let mut result = self.negotiate_initialize(&request)?;
+        files::announce(&mut result.capabilities);
+        Ok(result)
+    }
+
+    async fn discover(
+        &self,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<DiscoverResult, ErrorData> {
+        let mut info = self.get_info();
+        files::announce(&mut info.capabilities);
+        Ok(DiscoverResult::from_server_info(
+            self.supported_protocol_versions().into_owned(),
+            info,
+        ))
+    }
+}
+
+impl SynapseRmcpServer {
+    fn require_files_scope(&self, context: &RequestContext<RoleServer>) -> Result<(), ErrorData> {
+        match require_auth_context(&self.state, context)? {
+            Some(auth) => check_scope(auth, crate::actions::READ_SCOPE, "files"),
+            None => Ok(()),
+        }
+    }
+
+    /// Keep track of who looked at what.
+    fn note_files(&self, action: &str, uri: &str, error: Option<&ErrorData>) {
+        let why = error.map(|error| error.message.as_ref());
+        self.state
+            .activity
+            .record("mcp", action, error.is_none(), why);
+        tracing::info!(action, uri, error = why, "file on a server asked for");
     }
 }
 

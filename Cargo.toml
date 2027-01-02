@@ -153,6 +153,10 @@ include_dir = { version = "0.7", optional = true }
 # Descriptor-relative filesystem access for Scout read-root confinement.
 rustix = { version = "1", features = ["fs", "process"] }
 
+# Addresses and contents of the files that the MCP filesystems extension shows.
+base64 = "0.23"
+percent-encoding = "2"
+
 [features]
 default = ["web"]
 web = ["include_dir"]

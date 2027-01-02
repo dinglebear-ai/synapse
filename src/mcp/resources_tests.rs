@@ -1,9 +1,9 @@
 use super::{ALL_URIS, all_resources};
 
 #[test]
-fn list_resources_returns_all_eight_uris() {
+fn list_resources_returns_all_nine_uris() {
     let resources = all_resources();
-    assert_eq!(resources.len(), 8, "should expose exactly 8 resource URIs");
+    assert_eq!(resources.len(), 9, "should expose exactly 9 resource URIs");
 
     let uris: Vec<String> = resources.iter().map(|r| r.uri.clone()).collect();
     for expected_uri in ALL_URIS {

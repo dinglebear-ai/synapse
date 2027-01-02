@@ -11,6 +11,7 @@
 //! | Submodule | Responsibilities |
 //! |-----------|-----------------|
 //! | `fs`      | `peek`, `find`, `delta` — filesystem read operations |
+//! | `files`   | Folders and files for the MCP filesystems extension, read only |
 //! | `proc`    | `ps`, `df` — process / disk inspection |
 //! | `exec`    | `exec`, `emit`, `beam` — destructive execution / transfer |
 //! | `zfs`     | `pools`, `datasets`, `snapshots` — ZFS introspection (B15) |
@@ -27,6 +28,7 @@ use crate::scout;
 use crate::ssh::{SshExecutor, SshPool};
 
 pub mod exec;
+pub mod files;
 pub mod fs;
 pub mod logs;
 pub mod proc;
@@ -91,6 +93,16 @@ impl ScoutService {
     pub async fn peek(&self, host_name: &str, path: &str, tree: bool, depth: u8) -> Result<Value> {
         let host = scout::resolve_host(self.host_repo.as_ref(), host_name)?;
         fs::peek(&host, self.ssh_pool.as_ref(), path, tree, depth).await
+    }
+
+    // ── files ────────────────────────────────────────────────────────────────
+
+    /// The allowed folders of every server, to look at.
+    pub(crate) fn files(&self) -> files::Files<'_> {
+        files::Files {
+            hosts: self.host_repo.as_ref(),
+            ssh: self.ssh_pool.as_ref(),
+        }
     }
 
     // ── find ─────────────────────────────────────────────────────────────────

@@ -88,6 +88,29 @@ async fn read_source(pool: &SshPool, host: &HostConfig, path: &str) -> Result<Ve
     }
 
     let (root, relative) = root_and_relative(host, path)?;
+    let limit = MAX_TRANSFER_BYTES.to_string();
+    let args = [root.as_str(), relative.as_str(), limit.as_str()];
+    run_python(
+        pool,
+        host,
+        REMOTE_READ_SCRIPT,
+        &args,
+        MAX_TRANSFER_BYTES,
+        crate::runtime_budget::DEFAULT_OPERATION_TIMEOUT,
+    )
+    .await
+    .context("remote beam read failed")
+}
+
+/// See [`super::SshExecutor::run_python`].
+pub(super) async fn run_python(
+    pool: &SshPool,
+    host: &HostConfig,
+    program: &'static str,
+    args: &[&str],
+    max_bytes: usize,
+    within: std::time::Duration,
+) -> Result<Vec<u8>> {
     let pooled = pool.checkout(host).await?;
     let _permit = pooled
         .permits
@@ -97,37 +120,50 @@ async fn read_source(pool: &SshPool, host: &HostConfig, path: &str) -> Result<Ve
     let mut command = pooled.session().arc_command("python3".to_owned());
     command
         .arg("-c")
-        .arg(REMOTE_READ_SCRIPT)
-        .arg(root)
-        .arg(relative)
-        .arg(MAX_TRANSFER_BYTES.to_string())
+        .arg(program)
+        .args(args)
+        // Not the input of this process, which can be an MCP client's connection.
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = command.spawn().await?;
-    let stdout = child
-        .stdout()
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("SSH transfer stdout unavailable"))?;
-    let stderr = child
-        .stderr()
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("SSH transfer stderr unavailable"))?;
-    let (bytes, stderr) = tokio::try_join!(
-        crate::runtime_budget::read_bytes_limited(stdout, MAX_TRANSFER_BYTES),
-        crate::runtime_budget::drain_bounded(
-            stderr,
-            crate::runtime_budget::SERVICE_TEXT_FIELD_BYTE_CAP,
-        ),
-    )?;
-    let status = child.wait().await?;
-    if !status.success() {
-        bail!(
-            "remote beam read failed on {}: {}",
-            host.name,
-            stderr.trim()
-        );
+    let run = async {
+        let mut child = command.spawn().await?;
+        let stdout = child
+            .stdout()
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("SSH stdout unavailable"))?;
+        let stderr = child
+            .stderr()
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("SSH stderr unavailable"))?;
+        let (bytes, stderr) = tokio::try_join!(
+            crate::runtime_budget::read_bytes_limited(stdout, max_bytes),
+            crate::runtime_budget::drain_bounded(
+                stderr,
+                crate::runtime_budget::SERVICE_TEXT_FIELD_BYTE_CAP,
+            ),
+        )?;
+        Ok::<_, anyhow::Error>((bytes, stderr, child.wait().await?))
+    };
+    let run = async {
+        tokio::time::timeout(within, run)
+            .await
+            .map_err(|_| anyhow::anyhow!("it took longer than {} seconds", within.as_secs()))?
+    };
+    let (bytes, stderr, status) = match run.await {
+        Ok(done) => done,
+        Err(error) => {
+            // The next caller connects again, as after a failed command.
+            pool.invalidate(host);
+            return Err(error.context(format!("SSH to {} failed", host.name)));
+        }
+    };
+    pooled.touch();
+    match status.code() {
+        Some(0) => Ok(bytes),
+        Some(127) => bail!("{} has no python3, which this needs", host.name),
+        _ => bail!("{}: {}", host.name, stderr.trim()),
     }
-    Ok(bytes)
 }
 
 async fn write_destination(

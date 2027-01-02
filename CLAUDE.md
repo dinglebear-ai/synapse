@@ -61,6 +61,7 @@ Cargo, package, plugin, registry, and Compose metadata use the canonical
 | `src/mcp/help_topics.rs` | Full topic help text for every shipped action/subaction. |
 | `src/mcp/rmcp_server.rs` | `ServerHandler` impl: tools/resources/prompts and scope checks. |
 | `src/mcp/resources.rs` | MCP resource definitions (`synapse://hosts`, `synapse://compose/projects`, etc.). |
+| `src/mcp/files.rs` | Files and folders over MCP (`synapse://files`), read only. |
 | `src/mcp/prompts.rs` | MCP prompt definitions. |
 | `src/mcp/response.rs` | MCP response shaping helpers. |
 | `src/mcp/transport.rs` | Streamable HTTP transport wiring and session lifecycle. |
@@ -79,6 +80,8 @@ Cargo, package, plugin, registry, and Compose metadata use the canonical
 | `src/docker_client/bollard_client.rs` | Bollard-backed implementation of Docker traits. |
 | `src/docker_client/cache.rs` | Per-host Docker client cache with transport-death eviction. |
 | `src/docker_client/mock.rs` | `MockDockerClient` for unit tests. |
+| `src/scout_service/files.rs` | Lists and reads the folders in `scoutReadRoots`, here and over SSH. |
+| `src/secrets.rs` | Which files hold secrets and are never read. |
 | `src/ssh.rs` | SSH execution/session pool and forwarded Docker socket support. |
 | `src/ssh/` | SSH pool, config, executor, transport implementations. |
 | `src/fanout.rs` | Cross-host request fan-out with concurrency cap, timeout, and partial-failure handling. |

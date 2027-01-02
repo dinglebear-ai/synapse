@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path};
+use std::path::Path;
 
 mod command_policy;
 
@@ -171,12 +171,48 @@ pub fn validate_scout_read_path(host: &HostConfig, path: &str) -> Result<()> {
 }
 
 pub fn scout_allowed_read_roots(host: &HostConfig) -> Vec<String> {
+    usable_roots(
+        host.scout_read_roots
+            .iter()
+            .chain(host.compose_search_paths.iter()),
+    )
+}
+
+/// The folders that `scoutReadRoots` names, without those that Synapse only
+/// looks for Compose projects in. These are what the file browser shows.
+///
+/// A computer that nobody wrote settings for may read `/tmp`. Nobody chose that
+/// folder, so it isn't shown.
+pub(crate) fn browsable_roots(host: &HostConfig) -> Vec<String> {
+    if *host == HostConfig::local() {
+        return Vec::new();
+    }
+    let mut roots: Vec<String> = Vec::new();
+    for root in host.scout_read_roots.iter().filter_map(|it| browsable(it)) {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots
+}
+
+/// A folder as its address has it. Its name may have spaces and the like, which
+/// the other tools refuse, as no shell ever sees it here. None: it isn't shown.
+pub(crate) fn browsable(root: &str) -> Option<String> {
+    let parts: Vec<&str> = root
+        .split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect();
+    let plain = root.starts_with('/')
+        && !parts.contains(&"..")
+        && !root.chars().any(char::is_control)
+        && !crate::secrets::is_secret_path(root);
+    plain.then(|| format!("/{}", parts.join("/")))
+}
+
+fn usable_roots<'a>(configured: impl Iterator<Item = &'a String>) -> Vec<String> {
     let mut roots = Vec::new();
-    for root in host
-        .scout_read_roots
-        .iter()
-        .chain(host.compose_search_paths.iter())
-    {
+    for root in configured {
         let root = if root == "/" {
             "/"
         } else {
@@ -193,25 +229,7 @@ pub fn scout_allowed_read_roots(host: &HostConfig) -> Vec<String> {
 }
 
 fn reject_sensitive_read_path(path: &str) -> Result<()> {
-    let sensitive = Path::new(path).components().any(|component| {
-        let Component::Normal(part) = component else {
-            return false;
-        };
-        let part = part.to_string_lossy();
-        matches!(
-            part.as_ref(),
-            ".ssh"
-                | ".env"
-                | ".env.local"
-                | ".env.production"
-                | "authorized_keys"
-                | "id_rsa"
-                | "id_dsa"
-                | "id_ecdsa"
-                | "id_ed25519"
-        ) || part.ends_with(".pem")
-    });
-    if sensitive {
+    if crate::secrets::is_secret_path(path) {
         bail!("sensitive scout read path is not permitted");
     }
     Ok(())

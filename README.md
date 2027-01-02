@@ -241,6 +241,14 @@ To say more about a server, such as which folders Synapse may read, write a file
 all, and on this computer only `/tmp`, until you set `scoutReadRoots` or
 `composeSearchPaths`. Don't add `/` or `/etc`: see [Keep it safe](#keep-it-safe).
 
+### Look through the files in your app
+
+Apps that can show folders, such as Labby, get a folder for each server with the folders in its
+`scoutReadRoots`. You can open them and read files of up to 7 MB. Nothing can be changed or
+deleted this way. The folders in `composeSearchPaths` aren't shown, and neither is `/tmp` of a
+computer that you wrote no settings for. Files that usually hold secrets are left out of the
+list, and the app is told how many.
+
 ## What it can do
 
 There are 2 groups. `flux` is for Docker and the computer it runs on. `scout` is for files,
@@ -409,9 +417,10 @@ version, and nothing about your servers.
   every server it knows.
 - Check what your app is about to do before you say yes. `compose down` with its volumes, and
   `docker prune`, can delete data for good.
-- Only let it read the folders it needs. Synapse blocks SSH keys, `.env` files and PEM files,
-  but not every secret: with `/etc` in `scoutReadRoots` and running as root, it can read
-  `/etc/shadow`.
+- Only let it read the folders it needs. Synapse blocks files that usually hold secrets, such as
+  SSH keys, `.env` files, certificates' keys and saved passwords. It goes by their names, so it
+  doesn't know every secret: a password inside an ordinary settings file is shown.
+- Everyone who can use Synapse sees the same files. It has no folders for one person only.
 - Before you open Synapse to other computers, put a reverse proxy with TLS (an `https://`
   address) in front of it. Never put a proxy in front of a Synapse that listens on
   `127.0.0.1`: everyone who reaches the proxy gets in without a password.

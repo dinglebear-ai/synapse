@@ -35,9 +35,18 @@ what is up to you.
 ## Files
 
 - Synapse only reads in `scoutReadRoots` and `composeSearchPaths`. Keep these short.
-- It refuses paths with `..`, links to other places, SSH keys, `.env` files and PEM files.
-- It doesn't know every secret. As root, and with `/etc` in the list, it can read
-  `/etc/shadow`. Don't add `/`, `/etc` or a home folder.
+- It refuses paths with `..` and links to other places.
+- It refuses files and folders whose names say that they hold secrets: SSH keys, `.env` files,
+  PEM files and other keys, saved sign-ins of tools such as AWS, Docker, Git and npm, password
+  stores, shell histories, `/etc/shadow`, and names such as `db_password.txt` or `api_key`. `src/secrets.rs` has the whole list. Examples such as
+  `.env.example` are fine.
+- It doesn't know every secret: a password inside an ordinary settings file is shown. Don't add
+  `/`, `/etc` or a home folder.
+- Apps that can show folders see only `scoutReadRoots`, not `composeSearchPaths`. They can read,
+  never change or delete. A file with a private key inside is refused there, whatever its name.
+  Everyone with the scope `synapse:read` sees the same files.
+- A second name for the same file (a hard link) can't be told from the file, so a `.env` that is
+  also called `notes.txt` is shown as `notes.txt`.
 - `scout beam` follows the same rules on both servers, and copies at most 64 MiB at a time.
 
 ## Commands

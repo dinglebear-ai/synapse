@@ -8,7 +8,7 @@ Small programs that help with this repo. Run them from the main folder. Where th
 | Script | Recipe | What it does |
 |---|---|---|
 | `validate-plugin-layout.sh` | `just validate-plugin` | Checks the plugins: they agree, hide secrets, and have no version and no hooks |
-| `check-schema-docs.py` | `just schema-docs-check` | Checks that `docs/MCP_SCHEMA.md`, the README, the help and the skill name every action. `just schema-docs` makes the file again |
+| `check-schema-docs.py` | `just schema-docs-check` | Checks that `docs/MCP_SCHEMA.md`, the README, the help and the skill name every action. `just schema-docs` makes the file again, so its text, such as the part on files, is changed in this script |
 | `check-openapi.py` | `just openapi-check` | Checks `docs/generated/openapi.json`, which describes `/v1/synapse`. `just openapi` makes it again |
 | `check-scaffold-intent-contract.py` | `just scaffold-contract-check` | Checks the JSON plan and its examples in `docs/contracts/` |
 | `check-identity-contract.py` | `just identity-contract-check` | Looks for names and ports left over from the base this repo was made from, and counts the 59 actions |

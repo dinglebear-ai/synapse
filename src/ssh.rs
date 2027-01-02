@@ -198,6 +198,20 @@ pub trait SshExecutor: Send + Sync {
     ) -> Result<u64> {
         bail!("file transfer is not supported by this SSH executor")
     }
+
+    /// Run a fixed Python program on the host and return the bytes it writes,
+    /// or an error if there are more than `max_bytes` or it takes longer than `within`. `args` are separate argv
+    /// entries and never become part of the program.
+    async fn run_python(
+        &self,
+        _host: &HostConfig,
+        _program: &'static str,
+        _args: &[&str],
+        _max_bytes: usize,
+        _within: std::time::Duration,
+    ) -> Result<Vec<u8>> {
+        bail!("running a program is not supported by this SSH executor")
+    }
 }
 
 #[cfg(test)]

@@ -123,6 +123,23 @@ python3 scripts/check-schema-docs.py --check
 |---|---|---|
 | `synapse://schema/flux` | `src/mcp/resources.rs` | Returns the `flux` schema from `tool_definitions()` as `application/json`. |
 | `synapse://schema/scout` | `src/mcp/resources.rs` | Returns the `scout` schema from `tool_definitions()` as `application/json`. |
+| `synapse://files` | `src/mcp/files.rs` | The folder of servers, for the files extension below. Needs `synapse:read`. |
+
+### Files
+
+Synapse offers files through the draft MCP extension
+[`io.modelcontextprotocol/resource-operations`](https://github.com/modelcontextprotocol/experimental-ext-filesystems), read only:
+
+- `synapse://files/<server>/<path>` is a file or folder, with each part of the path
+  percent-encoded. Folders have the type `inode/directory`.
+- `resources/directory/read` lists a folder, at most 500 things at a time, with a cursor for more.
+- `resources/stat` says what a file or folder is, with its revision.
+- `resources/read` gives a file of up to 7 MiB.
+- `resources/write` and `resources/delete` are refused.
+- A list that leaves something out says so in `_meta["ai.dinglebear/note"]`, in words for a person. A folder that stands for a
+  whole server has `"ai.dinglebear/kind": "server"` in its `_meta`.
+
+Only the folders in `scoutReadRoots` are there. [Security](SECURITY.md#files) says what is refused.
 
 ## Prompts
 
