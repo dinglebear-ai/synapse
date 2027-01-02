@@ -213,7 +213,7 @@ fn ps_lists_this_process_by_default() {
 #[cfg(target_os = "linux")]
 #[test]
 fn ps_finds_a_process_by_letters_outside_ascii() {
-    let name = format!("café-worker-{}", std::process::id());
+    let name = format!("caf\u{e9}-worker-{}", std::process::id());
     let mut child = std::process::Command::new("sh")
         .args(["-c", "read line", &name])
         .stdin(std::process::Stdio::piped())
