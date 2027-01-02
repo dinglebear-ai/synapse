@@ -384,6 +384,36 @@ fn dmesg_returns_permission_error_gracefully() {
     assert!(result["help"].as_str().unwrap().contains("CAP_SYSLOG"));
 }
 
+/// The fixed `awk` program has to keep the newest lines, filter by plain text,
+/// and fail when `dmesg` fails, so it runs here against a stand-in `dmesg`.
+#[cfg(unix)]
+#[test]
+fn dmesg_awk_keeps_the_newest_matching_lines() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let dmesg = dir.path().join("dmesg");
+    let run = |script: &str, lines: &str, grep: &str| {
+        std::fs::write(&dmesg, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&dmesg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:/usr/bin:/bin", dir.path().display());
+        let out = std::process::Command::new("awk")
+            .args([super::DMESG_TAIL_AWK, lines, grep])
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    };
+    let log = "printf 'one\\ntwo usb\\nthree\\nfour a.b\\nfive usb\\n'";
+
+    assert_eq!(run(log, "2", ""), (true, "four a.b\nfive usb\n".into()));
+    assert_eq!(run(log, "9", "usb"), (true, "two usb\nfive usb\n".into()));
+    assert_eq!(run(log, "1", "usb"), (true, "five usb\n".into()));
+    assert_eq!(run(log, "9", "a.b"), (true, "four a.b\n".into()));
+    assert_eq!(run(log, "9", "a+b"), (true, String::new()));
+    assert!(!run("echo denied >&2; exit 1", "9", "").0);
+}
+
 // ─── auth tests ──────────────────────────────────────────────────────────────
 
 #[test]

@@ -98,3 +98,19 @@ fn process_renderer_supports_current_and_legacy_shapes_and_truncation() {
     assert!(rendered.contains("USER PID\nroot 42"));
     assert!(!rendered.contains("truncated"));
 }
+
+#[test]
+fn logs_say_why_dmesg_was_refused() {
+    let output = render_scout_dmesg_markdown(&json!({
+        "host": "nas",
+        "subaction": "dmesg",
+        "error": "permission_required",
+        "message": "dmesg: read kernel buffer failed: Operation not permitted\n",
+        "help": "dmesg requires root",
+    }));
+    assert!(
+        output.contains("✗ dmesg: read kernel buffer failed: Operation not permitted"),
+        "{output}"
+    );
+    assert!(output.contains("dmesg requires root"), "{output}");
+}

@@ -296,3 +296,17 @@ pub(crate) fn truncate(s: &str, max_chars: usize) -> String {
 pub(crate) fn str_field<'a>(v: &'a serde_json::Value, key: &str) -> &'a str {
     v.get(key).and_then(|f| f.as_str()).unwrap_or("—")
 }
+
+/// Lines naming the servers that didn't answer, from a fan-out result's
+/// `errors` map (`host` -> message). Empty when every server answered.
+pub(crate) fn host_error_lines(data: &serde_json::Value) -> Vec<String> {
+    data.get("errors")
+        .and_then(serde_json::Value::as_object)
+        .map(|errors| {
+            errors
+                .iter()
+                .map(|(host, error)| format!("✗ {host}: {}", error.as_str().unwrap_or("no answer")))
+                .collect()
+        })
+        .unwrap_or_default()
+}

@@ -184,8 +184,25 @@ fn summary_to_value(c: &bollard::models::ContainerSummary, host_name: &str) -> V
         "state": state,
         "status": c.status.clone().unwrap_or_default(),
         "labels": c.labels.clone().unwrap_or_default(),
+        "ports": ports_value(c),
         "host": host_name,
     })
+}
+
+/// The container's ports. `host_port` is null when the port isn't published.
+fn ports_value(c: &bollard::models::ContainerSummary) -> Vec<Value> {
+    c.ports
+        .iter()
+        .flatten()
+        .map(|port| {
+            json!({
+                "host_ip": port.ip,
+                "host_port": port.public_port,
+                "container_port": port.private_port,
+                "protocol": port.typ.as_ref().map(ToString::to_string).unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 // ───────────────────────────── search ─────────────────────────────

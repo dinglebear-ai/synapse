@@ -2,10 +2,9 @@
 //!
 //! All functions take `&serde_json::Value` and return `String` markdown.
 //!
-//! Shapes correspond to `docker info --format '{{json .}}'`,
-//! `docker images --format '{{json .}}'`, `docker network ls --format '{{json .}}'`,
-//! and `docker volume ls --format '{{json .}}'` passed through
-//! Docker-domain values returned by the Bollard-backed service layer.
+//! The data is what [`FluxService`](crate::flux_service::FluxService) returns:
+//! `{"<key>": [...], "count", "partial", "errors": {host: message}}`, where each
+//! entry names its `host`.
 //!
 //! ## STYLE.md compliance
 //! - §3.1  Plain text titles
@@ -14,7 +13,7 @@
 
 use serde_json::Value;
 
-use crate::formatters::{format_bytes, str_field, truncate};
+use crate::formatters::{format_bytes, host_error_lines, str_field};
 
 // ──────────────────────────────────────────────
 // Docker info
@@ -102,6 +101,7 @@ fn render_flattened_docker_info(entries: &[Value], data: &Value) -> String {
 
     if entries.is_empty() {
         lines.push("✗ Docker unavailable".to_owned());
+        lines.extend(host_error_lines(data));
         return lines.join("\n");
     }
 
@@ -161,76 +161,64 @@ fn render_flattened_docker_info(entries: &[Value], data: &Value) -> String {
 // Docker disk usage (df)
 // ──────────────────────────────────────────────
 
-/// Format docker disk usage data as markdown.
+/// Format the disk usage of each server as markdown.
 ///
-/// Accepts a `Value` that may be an array of image/container/volume objects
-/// (the shape from `docker system df --format '{{json .}}'`).
+/// Expects `{"df": [{"host", "df": {"ImageUsage": {...}, ...}}], "errors"}`.
 ///
 /// # Example output
 ///
 /// ```text
 /// Docker Disk Usage
 ///
-/// | Type | Count | Size | Reclaimable |
-/// |------|-------|------|-------------|
-/// | Images | 5 | 1.2 GB | 800.0 MB |
-/// | Containers | 3 | 10.0 MB | 5.0 MB |
-/// | Volumes | 2 | 50.0 MB | 0 B |
+/// | Host | Type | Count | Active | Size | Reclaimable |
+/// |------|------|-------|--------|------|-------------|
+/// | nas | Images | 5 | 3 | 1.2 GB | 800.0 MB |
 /// ```
 pub fn render_docker_df_markdown(data: &Value) -> String {
-    let available = data
-        .get("available")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    const KINDS: [(&str, &str); 4] = [
+        ("Images", "ImageUsage"),
+        ("Containers", "ContainerUsage"),
+        ("Volumes", "VolumeUsage"),
+        ("Build cache", "BuildCacheUsage"),
+    ];
 
-    if !available {
-        let error = data
-            .get("error")
-            .and_then(|v| v.as_str())
-            .or_else(|| data.get("stderr").and_then(|v| v.as_str()))
-            .unwrap_or("Docker unavailable");
-        return format!("Docker Disk Usage\n\n✗ {error}");
-    }
-
-    let stdout = data.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
-
-    // docker system df --format '{{json .}}' returns one JSON object per line
-    // with keys: Type, Total, Active, Size, Reclaimable
-    let entries: Vec<Value> = stdout
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
-
-    if entries.is_empty() {
-        // Try parsing as a single object
-        let obj: Value = serde_json::from_str(stdout).unwrap_or_default();
-        if obj.is_null() {
-            return "Docker Disk Usage\n\nNo disk usage data available.".to_owned();
+    let mut rows: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    for entry in items(data, "df") {
+        let host = str_field(entry, "host");
+        let usage = entry.get("df").unwrap_or(entry);
+        if KINDS.iter().all(|(_, key)| !usage[*key].is_object()) {
+            // Docker before 29 reports its disk usage in another form.
+            notes.push(format!(
+                "{host}: this version of Docker doesn't report its disk usage in a form Synapse reads (Docker 29 does)"
+            ));
+            continue;
+        }
+        for (label, key) in KINDS {
+            let Some(kind) = usage.get(key).filter(|value| value.is_object()) else {
+                continue;
+            };
+            // Docker leaves out the numbers that are 0.
+            let number = |field: &str| kind.get(field).and_then(Value::as_u64).unwrap_or(0);
+            rows.push(format!(
+                "| {host} | {label} | {} | {} | {} | {} |",
+                number("TotalCount"),
+                number("ActiveCount"),
+                format_bytes(number("TotalSize")),
+                format_bytes(number("Reclaimable")),
+            ));
         }
     }
 
-    let mut lines: Vec<String> = vec![
-        "Docker Disk Usage".to_owned(),
-        String::new(),
-        "| Type | Count | Size | Reclaimable |".to_owned(),
-        "|------|-------|------|-------------|".to_owned(),
-    ];
-
-    for entry in &entries {
-        let ty = str_field(entry, "Type");
-        let total = entry.get("Total").and_then(|v| v.as_u64()).unwrap_or(0);
-        let size_str = str_field(entry, "Size");
-        let reclaimable_str = str_field(entry, "Reclaimable");
-        lines.push(format!(
-            "| {ty} | {total} | {size_str} | {reclaimable_str} |"
-        ));
+    let mut lines = vec!["Docker Disk Usage".to_owned()];
+    if !rows.is_empty() {
+        lines.push(String::new());
+        lines.push("| Host | Type | Count | Active | Size | Reclaimable |".to_owned());
+        lines.push("|------|------|-------|--------|------|-------------|".to_owned());
+        lines.extend(rows);
     }
-
-    if entries.is_empty() {
-        lines.push("| — | — | — | — |".to_owned());
-    }
-
+    notes.extend(host_error_lines(data));
+    push_notes(&mut lines, notes, "No disk usage data available.");
     lines.join("\n")
 }
 
@@ -238,68 +226,54 @@ pub fn render_docker_df_markdown(data: &Value) -> String {
 // Docker images
 // ──────────────────────────────────────────────
 
-/// Format `docker images --format '{{json .}}'` output as markdown.
+/// Format the images of each server as markdown.
+///
+/// Expects `{"images": [{"host", "id", "tags", "size"}], "errors"}`.
 ///
 /// # Example output
 ///
 /// ```text
 /// Docker Images
-/// Showing 3 images
+/// Showing 1 images
 ///
-/// | ID | Repository:Tag | Size |
-/// |----|----------------|------|
-/// | abc123… | nginx:latest | 142.0 MB |
+/// | Host | ID | Repository:Tag | Size |
+/// |------|----|----------------|------|
+/// | nas | 8ec0ea39ad92 | nginx:latest | 142.0 MB |
 /// ```
 pub fn render_docker_images_markdown(data: &Value) -> String {
-    let available = data
-        .get("available")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-
-    if !available {
-        let error = data
-            .get("error")
-            .and_then(|v| v.as_str())
-            .or_else(|| data.get("stderr").and_then(|v| v.as_str()))
-            .unwrap_or("Docker unavailable");
-        return format!("Docker Images\n\n✗ {error}");
+    let images = items(data, "images");
+    let mut lines = vec!["Docker Images".to_owned()];
+    if !images.is_empty() {
+        lines.push(format!("Showing {} images", images.len()));
+        lines.push(String::new());
+        lines.push("| Host | ID | Repository:Tag | Size |".to_owned());
+        lines.push("|------|----|----------------|------|".to_owned());
     }
-
-    let stdout = data.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
-
-    let images: Vec<Value> = stdout
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
-
-    if images.is_empty() {
-        return "Docker Images\n\nNo images found.".to_owned();
-    }
-
-    let mut lines: Vec<String> = Vec::new();
-    lines.push("Docker Images".to_owned());
-    lines.push(format!("Showing {} images", images.len()));
-    lines.push(String::new());
-    lines.push("| ID | Repository:Tag | Size |".to_owned());
-    lines.push("|----|----------------|------|".to_owned());
-
-    for img in &images {
-        let id = str_field(img, "ID");
-        // Truncate SHA to first 12 chars
-        let id_short = if id.len() > 12 { &id[..12] } else { id };
-        let repo = str_field(img, "Repository");
-        let tag = str_field(img, "Tag");
-        let size = str_field(img, "Size");
-        let repo_tag = if repo == "—" && tag == "—" {
+    for image in images {
+        let id = str_field(image, "id");
+        let id: String = id
+            .strip_prefix("sha256:")
+            .unwrap_or(id)
+            .chars()
+            .take(12)
+            .collect();
+        let tags: Vec<&str> = items(image, "tags")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let tags = if tags.is_empty() {
             "<none>".to_owned()
         } else {
-            format!("{repo}:{tag}")
+            tags.join(", ")
         };
-        let repo_tag_col = truncate(&repo_tag, 30);
-        lines.push(format!("| {id_short}… | {repo_tag_col} | {size} |"));
+        let size = image.get("size").and_then(Value::as_u64).unwrap_or(0);
+        lines.push(format!(
+            "| {} | {id} | {tags} | {} |",
+            str_field(image, "host"),
+            format_bytes(size)
+        ));
     }
-
+    push_notes(&mut lines, host_error_lines(data), "No images found.");
     lines.join("\n")
 }
 
@@ -307,57 +281,36 @@ pub fn render_docker_images_markdown(data: &Value) -> String {
 // Docker networks
 // ──────────────────────────────────────────────
 
-/// Format `docker network ls --format '{{json .}}'` output as markdown.
+/// Format the networks of each server as markdown.
+///
+/// Expects `{"networks": [{"host", "Name", "Driver", "Scope"}], "errors"}`.
 ///
 /// # Example output
 ///
 /// ```text
 /// Docker Networks
-/// Showing 3 networks
+/// Showing 2 networks
 ///
-/// - bridge (bridge, local)
-/// - host (host, local)
-/// - myapp_net (overlay, swarm)
+/// - nas: bridge (bridge, local)
+/// - nas: myapp_net (overlay, swarm)
 /// ```
 pub fn render_docker_networks_markdown(data: &Value) -> String {
-    let available = data
-        .get("available")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-
-    if !available {
-        let error = data
-            .get("error")
-            .and_then(|v| v.as_str())
-            .or_else(|| data.get("stderr").and_then(|v| v.as_str()))
-            .unwrap_or("Docker unavailable");
-        return format!("Docker Networks\n\n✗ {error}");
+    let networks = items(data, "networks");
+    let mut lines = vec!["Docker Networks".to_owned()];
+    if !networks.is_empty() {
+        lines.push(format!("Showing {} networks", networks.len()));
+        lines.push(String::new());
     }
-
-    let stdout = data.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
-
-    let networks: Vec<Value> = stdout
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
-
-    if networks.is_empty() {
-        return "Docker Networks\n\nNo networks found.".to_owned();
+    for network in networks {
+        lines.push(format!(
+            "- {}: {} ({}, {})",
+            str_field(network, "host"),
+            str_field(network, "Name"),
+            str_field(network, "Driver"),
+            str_field(network, "Scope"),
+        ));
     }
-
-    let mut lines: Vec<String> = Vec::new();
-    lines.push("Docker Networks".to_owned());
-    lines.push(format!("Showing {} networks", networks.len()));
-    lines.push(String::new());
-
-    for net in &networks {
-        let name = str_field(net, "Name");
-        let driver = str_field(net, "Driver");
-        let scope = str_field(net, "Scope");
-        lines.push(format!("- {name} ({driver}, {scope})"));
-    }
-
+    push_notes(&mut lines, host_error_lines(data), "No networks found.");
     lines.join("\n")
 }
 
@@ -365,70 +318,67 @@ pub fn render_docker_networks_markdown(data: &Value) -> String {
 // Docker volumes
 // ──────────────────────────────────────────────
 
-/// Format `docker volume ls --format '{{json .}}'` output as markdown.
+/// Format the volumes of each server as markdown.
 ///
-/// Named volumes are shown as-is; anonymous SHA256 hashes are truncated to
-/// 16 characters with a `…` suffix to reduce visual noise.
+/// Expects `{"volumes": [{"host", "Name", "Driver"}], "errors"}`. Anonymous
+/// volumes have a 64-character name, which is cut to 16.
 ///
 /// # Example output
 ///
 /// ```text
 /// Docker Volumes
-/// Showing 4 volumes — named: 2, anonymous: 2
+/// Showing 2 volumes | named: 1 | anonymous: 1
 ///
-/// - myapp_data (local)
-/// - postgres_data (local)
-/// - 1a2b3c4d5e6f7g8h… (anon) (local)
+/// - nas: myapp_data (local)
+/// - nas: 1a2b3c4d5e6f7a8b… (anon) (local)
 /// ```
 pub fn render_docker_volumes_markdown(data: &Value) -> String {
-    let available = data
-        .get("available")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-
-    if !available {
-        let error = data
-            .get("error")
-            .and_then(|v| v.as_str())
-            .or_else(|| data.get("stderr").and_then(|v| v.as_str()))
-            .unwrap_or("Docker unavailable");
-        return format!("Docker Volumes\n\n✗ {error}");
+    let volumes = items(data, "volumes");
+    let mut lines = vec!["Docker Volumes".to_owned()];
+    if !volumes.is_empty() {
+        let anonymous = volumes
+            .iter()
+            .filter(|volume| is_anonymous_volume(str_field(volume, "Name")))
+            .count();
+        lines.push(format!(
+            "Showing {} volumes | named: {} | anonymous: {anonymous}",
+            volumes.len(),
+            volumes.len() - anonymous
+        ));
+        lines.push(String::new());
     }
-
-    let stdout = data.get("stdout").and_then(|v| v.as_str()).unwrap_or("");
-
-    let volumes: Vec<Value> = stdout
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
-
-    if volumes.is_empty() {
-        return "Docker Volumes\n\nNo volumes found.".to_owned();
+    for volume in volumes {
+        let name = str_field(volume, "Name");
+        lines.push(format!(
+            "- {}: {} ({})",
+            str_field(volume, "host"),
+            format_volume_name(name),
+            str_field(volume, "Driver")
+        ));
     }
-
-    let named_count = volumes
-        .iter()
-        .filter(|v| !is_anonymous_volume(str_field(v, "Name")))
-        .count();
-    let anon_count = volumes.len() - named_count;
-
-    let mut lines: Vec<String> = Vec::new();
-    lines.push("Docker Volumes".to_owned());
-    lines.push(format!(
-        "Showing {} volumes — named: {named_count}, anonymous: {anon_count}",
-        volumes.len()
-    ));
-    lines.push(String::new());
-
-    for vol in &volumes {
-        let name = str_field(vol, "Name");
-        let driver = str_field(vol, "Driver");
-        let display_name = format_volume_name(name);
-        lines.push(format!("- {display_name} ({driver})"));
-    }
-
+    push_notes(&mut lines, host_error_lines(data), "No volumes found.");
     lines.join("\n")
+}
+
+/// The array under `key`, or an empty slice.
+fn items<'a>(data: &'a Value, key: &str) -> &'a [Value] {
+    data.get(key)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// Add the closing notes: which servers didn't answer, or `empty` when there
+/// is neither a result nor an error.
+fn push_notes(lines: &mut Vec<String>, notes: Vec<String>, empty: &str) {
+    let has_rows = lines.len() > 1;
+    if !notes.is_empty() {
+        lines.push(String::new());
+        lines.extend(notes);
+    } else if !has_rows {
+        lines.push(String::new());
+        lines.push(empty.to_owned());
+    }
 }
 
 /// Detect anonymous (SHA256 hash) volume names.

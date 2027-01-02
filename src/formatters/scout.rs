@@ -358,6 +358,13 @@ pub fn render_scout_diff_markdown(data: &Value) -> String {
 
 fn render_log_markdown(title: &str, data: &Value) -> String {
     let host = str_field(data, "host");
+    if data.get("error").is_some() {
+        return format!(
+            "{title}: {host}\n\n✗ {}\n{}",
+            str_field(data, "message").trim(),
+            str_field(data, "help")
+        );
+    }
     let lines_requested = data
         .get("lines_requested")
         .or_else(|| data.get("lines"))

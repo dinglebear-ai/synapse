@@ -99,3 +99,12 @@ async fn inherited_pipe_cannot_outlive_deadline() {
     let result = run_local_command("sh", &["-c", "sleep 2 & exit 0"], None).await;
     assert!(result.unwrap_err().to_string().contains("timed out"));
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn local_command_does_not_inherit_stdin() {
+    let output = run_local_command("readlink", &["/proc/self/fd/0"], None)
+        .await
+        .unwrap();
+    assert_eq!(output.stdout.trim(), "/dev/null");
+}

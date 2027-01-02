@@ -316,3 +316,34 @@ fn parse_time_spec_invalid_errors() {
     assert!(parse_time_spec("not-a-time").is_err());
     assert!(parse_time_spec("5x").is_err());
 }
+
+#[test]
+fn summary_lists_published_and_unpublished_ports() {
+    use bollard::models::{PortSummary, PortSummaryTypeEnum};
+
+    let mut web = summary("web", "nginx", ContainerSummaryStateEnum::RUNNING);
+    web.ports = Some(vec![
+        PortSummary {
+            ip: Some("0.0.0.0".into()),
+            private_port: 80,
+            public_port: Some(8080),
+            typ: Some(PortSummaryTypeEnum::TCP),
+        },
+        PortSummary {
+            ip: None,
+            private_port: 53,
+            public_port: None,
+            typ: Some(PortSummaryTypeEnum::UDP),
+        },
+    ]);
+
+    let value = summary_to_value(&web, "nas");
+
+    assert_eq!(
+        value["ports"],
+        serde_json::json!([
+            {"host_ip": "0.0.0.0", "host_port": 8080, "container_port": 80, "protocol": "tcp"},
+            {"host_ip": null, "host_port": null, "container_port": 53, "protocol": "udp"},
+        ])
+    );
+}

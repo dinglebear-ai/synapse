@@ -12,10 +12,6 @@ use serde_json::json;
 
 use crate::formatters::{
     ResponseFormat,
-    compose::{
-        render_compose_down_markdown, render_compose_list_markdown, render_compose_status_markdown,
-        render_compose_up_markdown,
-    },
     container::{
         render_container_inspect_markdown, render_container_list_markdown,
         render_container_logs_markdown,
@@ -24,7 +20,9 @@ use crate::formatters::{
         render_docker_df_markdown, render_docker_images_markdown, render_docker_info_markdown,
         render_docker_networks_markdown, render_docker_volumes_markdown,
     },
-    host::{render_host_resources_markdown, render_host_status_markdown},
+    host::{
+        render_host_ports_markdown, render_host_resources_markdown, render_host_status_markdown,
+    },
     render_action_output,
 };
 
@@ -323,50 +321,38 @@ fn container_list_empty() {
 // ──────────────────────────────────────────────
 
 #[test]
-fn docker_df_basic_structure() {
+fn docker_df_shows_the_usage_of_each_host() {
     let data = json!({
-        "available": true,
-        "stdout": concat!(
-            r#"{"Type":"Images","Total":5,"Active":3,"Size":"1.23GB","Reclaimable":"800MB"}"#,
-            "\n",
-            r#"{"Type":"Containers","Total":3,"Active":2,"Size":"10MB","Reclaimable":"5MB"}"#,
-            "\n",
-            r#"{"Type":"Volumes","Total":2,"Active":1,"Size":"50MB","Reclaimable":"0B"}"#
-        )
+        "count": 1,
+        "partial": true,
+        "df": [{"host": "nas", "df": {
+            "ImageUsage": {"TotalCount": 5, "ActiveCount": 3, "TotalSize": 1610612736_u64, "Reclaimable": 1048576},
+            "ContainerUsage": {"TotalCount": 2, "ActiveCount": 2},
+            "BuildCacheUsage": {}
+        }}],
+        "errors": {"media": "connection refused"}
     });
 
     let output = render_docker_df_markdown(&data);
 
-    // §3.1: Title
+    assert!(output.starts_with("Docker Disk Usage"), "{output}");
     assert!(
-        output.starts_with("Docker Disk Usage"),
-        "must start with 'Docker Disk Usage'"
+        output.contains("| nas | Images | 5 | 3 | 1.5 GB | 1.0 MB |"),
+        "{output}"
     );
-
-    // Table structure — column order matches synapse-mcp
     assert!(
-        output.contains("| Type | Count | Size | Reclaimable |"),
-        "must have correct column headers"
+        output.contains("| nas | Containers | 2 | 2 | 0 B | 0 B |"),
+        "{output}"
     );
-
-    // Data present in correct columns
-    assert!(output.contains("Images"), "must contain Images type");
-    assert!(
-        output.contains("Containers"),
-        "must contain Containers type"
-    );
-    assert!(output.contains("Volumes"), "must contain Volumes type");
+    assert!(output.contains("✗ media: connection refused"), "{output}");
 }
 
 #[test]
-fn docker_df_unavailable() {
-    let data = json!({
-        "available": false,
-        "stderr": "daemon not running"
-    });
+fn docker_df_says_when_docker_is_too_old_to_report() {
+    let data = json!({"count": 1, "partial": false, "df": [{"host": "nas", "df": {}}]});
     let output = render_docker_df_markdown(&data);
-    assert!(output.contains("Docker Disk Usage"));
-    assert!(output.contains("✗"));
+    assert!(output.contains("nas: this version of Docker"), "{output}");
+    assert!(!output.contains("| nas |"), "no made-up zeros: {output}");
 }
 
 // ──────────────────────────────────────────────
@@ -374,93 +360,81 @@ fn docker_df_unavailable() {
 // ──────────────────────────────────────────────
 
 #[test]
-fn host_resources_basic_structure() {
+fn host_resources_shows_what_the_service_measured() {
     let data = json!({
-        "host": "edgehost",
-        "cpu_cores": 8,
-        "cpu_percent": 45.5,
-        "mem_used_mb": 8192,
-        "mem_total_mb": 16384,
-        "mem_percent": 50.0,
-        "load_1m": 1.2,
-        "load_5m": 1.5,
-        "load_15m": 1.8,
-        "disk": [
-            {"mount": "/", "used_gb": 50.0, "total_gb": 100.0, "percent": 50.0},
-            {"mount": "/data", "used_gb": 900.0, "total_gb": 1000.0, "percent": 90.0}
-        ]
+        "count": 1,
+        "partial": true,
+        "resources": [{
+            "host": "edgehost",
+            "cpu": {"loadAvg": {"load1": 1.25, "load5": 1.5, "load15": 1.75}},
+            "memory": {"totalKb": 16777216, "usedKb": 8388608, "usagePercent": 50},
+            "disk": "Filesystem Size Used Avail Use% Mounted on\n/dev/sda1 100G 90G 10G 90% /data"
+        }],
+        "errors": {"boops": "timed out"}
     });
 
     let output = render_host_resources_markdown(&data);
 
-    // §3.1: Title
     assert!(
-        output.starts_with("Host Resources"),
-        "must start with 'Host Resources'"
+        output.starts_with("Host Resources\nAs of (UTC):"),
+        "{output}"
     );
-
-    // §3.6: Freshness timestamp
+    assert!(output.contains("### edgehost"), "{output}");
+    assert!(output.contains("**Load:** 1.25, 1.50, 1.75"), "{output}");
     assert!(
-        output.contains("As of (UTC):"),
-        "must have freshness timestamp"
+        output.contains("**Memory:** 8.0 GB / 16.0 GB (50%)"),
+        "{output}"
     );
-
-    // Host section header
+    assert!(output.contains("**Disks:** ⚠ over 85% full"), "{output}");
     assert!(
-        output.contains("### edgehost"),
-        "must have host section header"
+        output.contains("/dev/sda1 100G 90G 10G 90% /data"),
+        "{output}"
     );
-
-    // CPU data — column matches synapse-mcp
-    assert!(output.contains("CPU"), "must have CPU field");
-    assert!(output.contains("8 cores"), "must show core count");
-
-    // Memory data
-    assert!(output.contains("Memory"), "must have Memory field");
-    assert!(output.contains("8192 MB"), "must show used memory");
-
-    // Load average
-    assert!(output.contains("Load"), "must have Load field");
-
-    // Disk section
-    assert!(output.contains("Disks:"), "must have Disks section");
-    assert!(output.contains("/data"), "must show /data mount");
-
-    // §10.2: Warning threshold for disk >85%
-    assert!(output.contains("⚠"), "must warn for /data at 90%");
+    assert!(output.contains("✗ boops: timed out"), "{output}");
 }
 
 #[test]
-fn host_resources_cpu_warning_at_threshold() {
-    let data = json!({
-        "host": "test",
-        "cpu_percent": 91.0,
-        "mem_percent": 50.0,
-        "mem_used_mb": 4096,
-        "mem_total_mb": 8192,
-        "load_1m": 0.5,
-        "load_5m": 0.5,
-        "load_15m": 0.5
-    });
-    let output = render_host_resources_markdown(&data);
-    // §10.2: CPU warning at >90%
-    assert!(output.contains("⚠"), "must warn for CPU at 91%");
+fn host_resources_warns_only_above_the_thresholds() {
+    let render = |memory: u64, disk: u64| {
+        render_host_resources_markdown(&json!({"resources": [{
+            "host": "test",
+            "memory": {"totalKb": 100, "usedKb": memory, "usagePercent": memory},
+            "disk": format!("Filesystem Size Used Avail Use% Mounted on\n/dev/sda1 1G 1G 0 {disk}% /")
+        }]}))
+    };
+    assert!(!render(90, 85).contains('⚠'));
+    assert!(render(91, 85).contains("(91% ⚠)"));
+    assert!(render(90, 86).contains("**Disks:** ⚠"));
 }
 
 #[test]
-fn host_resources_no_warning_below_threshold() {
+fn host_ports_shows_published_and_unpublished_ports() {
     let data = json!({
-        "host": "test",
-        "cpu_percent": 50.0,
-        "mem_percent": 50.0,
-        "mem_used_mb": 4096,
-        "mem_total_mb": 8192,
-        "load_1m": 0.5,
-        "load_5m": 0.5,
-        "load_15m": 0.5
+        "host": "nas",
+        "ports": [
+            {"container": "web", "state": "running", "hostIp": "0.0.0.0", "hostPort": 8080, "containerPort": 80, "protocol": "tcp"},
+            {"container": "web", "state": "running", "hostIp": "::", "hostPort": 8080, "containerPort": 80, "protocol": "tcp"},
+            {"container": "db", "state": "running", "hostIp": null, "hostPort": null, "containerPort": 5432, "protocol": "tcp"}
+        ],
+        "total": 4, "offset": 0, "hasMore": true
     });
-    let output = render_host_resources_markdown(&data);
-    assert!(!output.contains("⚠"), "must not warn below threshold");
+    let output = render_host_ports_markdown(&data);
+    assert!(
+        output.contains("Port Mappings - nas\nShowing 3 of 4"),
+        "{output}"
+    );
+    assert!(
+        output.contains("| web | running | 0.0.0.0:8080 | 80/tcp |"),
+        "{output}"
+    );
+    assert!(
+        output.contains("| web | running | [::]:8080 | 80/tcp |"),
+        "{output}"
+    );
+    assert!(
+        output.contains("| db | running | not published | 5432/tcp |"),
+        "{output}"
+    );
 }
 
 // ──────────────────────────────────────────────
@@ -524,20 +498,45 @@ fn docker_info_flattened_host_result_renders_available_hosts() {
 #[test]
 fn docker_images_basic() {
     let data = json!({
-        "available": true,
-        "stdout": concat!(
-            r#"{"ID":"sha256:abc123def456","Repository":"nginx","Tag":"latest","Size":"142MB"}"#,
-            "\n",
-            r#"{"ID":"sha256:fedcba654321","Repository":"postgres","Tag":"15","Size":"370MB"}"#
-        )
+        "count": 2,
+        "partial": false,
+        "images": [
+            {"host": "nas", "id": "sha256:abc123def4567890", "tags": ["nginx:latest"], "size": 1048576},
+            {"host": "nas", "id": "sha256:fedcba6543210000", "tags": [], "size": 0}
+        ]
     });
     let output = render_docker_images_markdown(&data);
-    assert!(output.starts_with("Docker Images"));
-    assert!(output.contains("Showing 2 images"));
-    assert!(output.contains("nginx:latest"));
-    assert!(output.contains("postgres:15"));
-    // Columns: ID | Repository:Tag | Size
-    assert!(output.contains("| ID | Repository:Tag | Size |"));
+    assert!(
+        output.starts_with("Docker Images\nShowing 2 images"),
+        "{output}"
+    );
+    assert!(
+        output.contains("| nas | abc123def456 | nginx:latest | 1.0 MB |"),
+        "{output}"
+    );
+    assert!(
+        output.contains("| nas | fedcba654321 | <none> | 0 B |"),
+        "{output}"
+    );
+}
+
+#[test]
+fn docker_lists_name_the_hosts_that_did_not_answer() {
+    for (render, key) in [
+        (
+            render_docker_images_markdown as fn(&serde_json::Value) -> String,
+            "images",
+        ),
+        (render_docker_networks_markdown, "networks"),
+        (render_docker_volumes_markdown, "volumes"),
+    ] {
+        let failed = render(&json!({"count": 0, key: [], "errors": {"nas": "timed out"}}));
+        assert!(failed.contains("✗ nas: timed out"), "{failed}");
+        assert!(!failed.contains("found"), "{failed}");
+
+        let empty = render(&json!({"count": 0, key: []}));
+        assert!(empty.contains(&format!("No {key} found.")), "{empty}");
+    }
 }
 
 // ──────────────────────────────────────────────
@@ -547,18 +546,20 @@ fn docker_images_basic() {
 #[test]
 fn docker_networks_basic() {
     let data = json!({
-        "available": true,
-        "stdout": concat!(
-            r#"{"Name":"bridge","Driver":"bridge","Scope":"local"}"#,
-            "\n",
-            r#"{"Name":"host","Driver":"host","Scope":"local"}"#
-        )
+        "count": 2,
+        "partial": false,
+        "networks": [
+            {"host": "nas", "Name": "bridge", "Driver": "bridge", "Scope": "local"},
+            {"host": "media", "Name": "host", "Driver": "host", "Scope": "local"}
+        ]
     });
     let output = render_docker_networks_markdown(&data);
-    assert!(output.starts_with("Docker Networks"));
-    assert!(output.contains("Showing 2 networks"));
-    assert!(output.contains("bridge (bridge, local)"));
-    assert!(output.contains("host (host, local)"));
+    assert!(
+        output.starts_with("Docker Networks\nShowing 2 networks"),
+        "{output}"
+    );
+    assert!(output.contains("- nas: bridge (bridge, local)"), "{output}");
+    assert!(output.contains("- media: host (host, local)"), "{output}");
 }
 
 // ──────────────────────────────────────────────
@@ -568,22 +569,19 @@ fn docker_networks_basic() {
 #[test]
 fn docker_volumes_named_and_anonymous() {
     let data = json!({
-        "available": true,
-        "stdout": concat!(
-            r#"{"Name":"myapp_data","Driver":"local"}"#,
-            "\n",
-            // 64-char hex = anonymous
-            r#"{"Name":"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2","Driver":"local"}"#
-        )
+        "count": 2,
+        "partial": false,
+        "volumes": [
+            {"host": "nas", "Name": "myapp_data", "Driver": "local"},
+            {"host": "nas", "Name": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2", "Driver": "local"}
+        ]
     });
     let output = render_docker_volumes_markdown(&data);
-    assert!(output.starts_with("Docker Volumes"));
-    assert!(output.contains("named: 1, anonymous: 1"));
-    assert!(output.contains("myapp_data"));
-    // Anonymous volumes are truncated
+    assert!(output.contains("named: 1 | anonymous: 1"), "{output}");
+    assert!(output.contains("- nas: myapp_data (local)"), "{output}");
     assert!(
-        output.contains("(anon)"),
-        "anonymous volumes must be truncated"
+        output.contains("- nas: a1b2c3d4e5f6a1b2… (anon) (local)"),
+        "{output}"
     );
 }
 
@@ -688,96 +686,29 @@ fn container_logs_render_current_service_payload_shape() {
 
 #[test]
 fn host_status_mixed_states() {
-    let data = json!([
-        {"name": "edgehost", "connected": true, "container_count": 10, "running_count": 8},
-        {"name": "boops", "connected": false, "container_count": 0, "running_count": 0, "error": "Timeout"}
-    ]);
+    let data = json!({
+        "count": 2,
+        "partial": true,
+        "status": [
+            {"name": "edgehost", "connected": true, "containerCount": 10, "runningCount": 8, "failedServiceCount": 0},
+            {"name": "nicks", "connected": true, "containerCount": 3, "runningCount": 3, "failedServiceCount": 2}
+        ],
+        "errors": {"boops": "Time|out\nagain"}
+    });
     let output = render_host_status_markdown(&data);
-    assert!(output.starts_with("Homelab Host Status"));
-    assert!(output.contains("Hosts: 2 | Online: 1 | Offline: 1"));
-    assert!(output.contains("Legend:"));
-    // Offline host appears first (severity-first)
-    let boops_pos = output.find("boops").unwrap();
-    let edgehost_pos = output.find("edgehost").unwrap();
     assert!(
-        boops_pos < edgehost_pos,
-        "offline host must appear before online host (severity-first)"
+        output.starts_with("Homelab Host Status\nHosts: 3 | Online: 2 | Offline: 1\nLegend:"),
+        "{output}"
     );
-    assert!(
-        output.contains("● Online"),
-        "online host must have ● symbol"
-    );
-    assert!(
-        output.contains("○ Offline"),
-        "offline host must have ○ symbol"
-    );
-    assert!(output.contains("Timeout"), "error message must be shown");
-}
-
-// ──────────────────────────────────────────────
-// Compose formatters
-// ──────────────────────────────────────────────
-
-#[test]
-fn compose_list_basic() {
-    let data = json!({
-        "host": "local",
-        "projects": [
-            {"name": "myapp", "status": "running", "services": [{"name": "web"}, {"name": "db"}]},
-            {"name": "oldapp", "status": "exited", "service_count": 1}
+    let rows: Vec<&str> = output.lines().skip(6).collect();
+    assert_eq!(
+        rows,
+        [
+            "| boops | ○ Offline (Time\\|out again) | — | — |",
+            "| nicks | ⚠ Online, failed services: 2 | 3 | 3 |",
+            "| edgehost | ● Online | 10 | 8 |",
         ]
-    });
-    let output = render_compose_list_markdown(&data);
-    assert!(output.starts_with("Docker Compose Stacks on local"));
-    assert!(output.contains("running: 1"));
-    assert!(output.contains("stopped: 1") || output.contains("exited: 1"));
-    assert!(output.contains("myapp"));
-    assert!(output.contains("oldapp"));
-    assert!(output.contains('●'), "running project must have ● symbol");
-    assert!(output.contains('○'), "stopped project must have ○ symbol");
-}
-
-#[test]
-fn compose_status_services() {
-    let data = json!({
-        "name": "myapp",
-        "status": "running",
-        "services": [
-            {"name": "web", "status": "running", "health": "healthy"},
-            {"name": "worker", "status": "exited", "health": "—"}
-        ]
-    });
-    let output = render_compose_status_markdown(&data);
-    assert!(output.starts_with("Compose Stack: myapp"));
-    assert!(output.contains("Services: 2"));
-    assert!(output.contains("web"));
-    assert!(output.contains("worker"));
-}
-
-#[test]
-fn compose_up_markdown() {
-    let data = json!({
-        "project": "myapp",
-        "host": "local",
-        "services_started": 3
-    });
-    let output = render_compose_up_markdown(&data);
-    assert!(output.starts_with("Compose Up for myapp on local"));
-    assert!(output.contains("Services started: 3"));
-    assert!(output.contains('●'));
-}
-
-#[test]
-fn compose_down_markdown() {
-    let data = json!({
-        "project": "myapp",
-        "host": "local",
-        "services_stopped": 2
-    });
-    let output = render_compose_down_markdown(&data);
-    assert!(output.starts_with("Compose Down for myapp on local"));
-    assert!(output.contains("Services stopped: 2"));
-    assert!(output.contains('○'));
+    );
 }
 
 // ──────────────────────────────────────────────

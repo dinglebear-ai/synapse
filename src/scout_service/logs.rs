@@ -10,7 +10,7 @@
 //! - `syslog`  → `tail -n <lines> /var/log/syslog` (fallback: `/var/log/messages`)
 //! - `journal` → `journalctl -n <lines> --no-pager [-u <unit>] [-p <priority>]
 //!                             [--since <since>] [--until <until>]`
-//! - `dmesg`   → `dmesg --color=never --lines <n>` (permission errors → helpful message)
+//! - `dmesg`   → `awk` keeps the newest lines of `dmesg --color=never` (permission errors → helpful message)
 //! - `auth`    → `tail -n <lines> /var/log/auth.log` (fallback: `/var/log/secure`)
 //!
 //! # Security (S-H3)
@@ -245,20 +245,31 @@ pub async fn journal(
 
 // ─── dmesg ───────────────────────────────────────────────────────────────────
 
+/// Prints the newest `ARGV[1]` lines of `dmesg` that contain `ARGV[2]`, and
+/// fails when `dmesg` fails. Everything is in `BEGIN`, so `awk` never opens its
+/// arguments as files.
+const DMESG_TAIL_AWK: &str = r#"BEGIN {
+  keep = ARGV[1] + 0; want = ARGV[2]; seen = 0
+  command = "dmesg --color=never"
+  while ((command | getline line) > 0)
+    if (want == "" || index(line, want)) kept[seen++ % keep] = line
+  failed = close(command)
+  for (i = (seen > keep ? seen - keep : 0); i < seen; i++) print kept[i % keep]
+  exit (failed != 0)
+}"#;
+
 /// Read the kernel ring buffer via `dmesg --color=never`.
 ///
 /// Permission errors (kernel 3.5+ restriction) are caught and returned as a
 /// structured help message rather than hard-failing.
-/// Grep + tail are applied locally after retrieval.
 ///
-/// # Volume reduction (P-M7)
+/// # Only the newest lines travel
 ///
-/// `dmesg` can produce ~512 KB over SSH. We reduce transfer volume by passing
-/// a generous line cap through the `--lines` flag (supported on util-linux
-/// 2.21+); older `dmesg` versions ignore `--lines` gracefully (they produce the
-/// full buffer) and the local tail still applies. `dmesg | tail -n` would
-/// require shell composition, which violates the execvp invariant, so this is a
-/// best-effort size reduction, not a hard cap at the exec layer.
+/// `dmesg` can't limit its own output (util-linux has no `--lines`), and the
+/// exec layer keeps the first 16 KiB, which are the oldest lines. So a fixed
+/// `awk` program reads `dmesg` on the host and prints only the newest lines
+/// that match. The number and the filter are arguments of `awk`, never part of
+/// its program or of a shell command.
 pub async fn dmesg(
     host: &HostConfig,
     executor: &dyn SshExecutor,
@@ -266,20 +277,13 @@ pub async fn dmesg(
     grep: Option<&str>,
 ) -> Result<Value> {
     let lines = lines.clamp(1, MAX_LINES);
-    // Fetch slightly more than requested so local grep-then-tail semantics
-    // match what the caller expects. Multiply by 4 as a generous margin for
-    // grep pre-filtering; cap at 2 × MAX_LINES to avoid unbounded over-fetch.
-    let fetch_lines = (lines.saturating_mul(4)).min(MAX_LINES * 2);
-    let fetch_lines_s = fetch_lines.to_string();
-
-    // --lines caps the ring-buffer entries at the source when available
-    // (util-linux 2.21+). Passed as argv arguments (execvp-safe, no shell).
-    let args: Vec<&str> = vec!["--color=never", "--lines", &fetch_lines_s];
+    let lines_s = lines.to_string();
+    let args = [DMESG_TAIL_AWK, lines_s.as_str(), grep.unwrap_or("")];
 
     let run_result = if is_local_host(host) {
-        LocalExec.run("dmesg", &args).await
+        LocalExec.run("awk", &args).await
     } else {
-        RemoteExec { executor, host }.run("dmesg", &args).await
+        RemoteExec { executor, host }.run("awk", &args).await
     };
 
     match run_result {
