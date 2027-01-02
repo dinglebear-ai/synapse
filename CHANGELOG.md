@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                Format: ## [X.Y.Z] — YYYY-MM-DD
                Use Added / Changed / Deprecated / Removed / Fixed / Security headers. -->
 
+## [1.2.0](https://github.com/dinglebear-ai/synapse/compare/v1.1.2...v1.2.0) (2027-01-02)
+
+
+### Added
+
+* let apps look through the folders of your servers ([#128](https://github.com/dinglebear-ai/synapse/issues/128)) ([4ca02de](https://github.com/dinglebear-ai/synapse/commit/4ca02de96af534ad45d80f89726d7d39611d0314))
+
 ## [1.1.2](https://github.com/dinglebear-ai/synapse/compare/v1.1.1...v1.1.2) (2027-01-02)
 
 
