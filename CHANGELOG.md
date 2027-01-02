@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                Format: ## [X.Y.Z] — YYYY-MM-DD
                Use Added / Changed / Deprecated / Removed / Fixed / Security headers. -->
 
+## [1.1.1](https://github.com/dinglebear-ai/synapse/compare/v1.1.0...v1.1.1) (2027-01-02)
+
+
+### Fixed
+
+* show the real result in the text answers ([#120](https://github.com/dinglebear-ai/synapse/issues/120)) ([375ca64](https://github.com/dinglebear-ai/synapse/commit/375ca6476e80ccc4555454b393ca3b4f4634086d))
+* update the Docker image's parts and publish to npm without a token ([#121](https://github.com/dinglebear-ai/synapse/issues/121)) ([fa45ccd](https://github.com/dinglebear-ai/synapse/commit/fa45ccd92e3ce5cef31f166ec648abc06db7a745))
+
 ## [1.1.0](https://github.com/dinglebear-ai/synapse/compare/v1.0.0...v1.1.0) (2027-01-02)
 
 
