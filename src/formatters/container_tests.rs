@@ -94,3 +94,24 @@ fn truncated_inventory_indicates_total_and_returned_in_direct_and_default_output
         }
     }
 }
+
+#[test]
+fn a_list_too_long_for_its_details_still_names_every_container() {
+    let rows: Vec<_> = (0..70)
+        .map(|id| {
+            json!({
+                "host": "dev", "name": format!("/a-long-name-for-a-container-{id}"),
+                "state": "running", "image": "ghcr.io/example/app:1", "ports": "x".repeat(300),
+            })
+        })
+        .collect();
+    let payload = json!({"count": 70, "containers": rows, "errors": {"old": "offline"}});
+    for op in ["list", "search"] {
+        let text = render_action_output("flux", "container", Some(op), None, &payload).unwrap();
+        assert!(text.contains("Showing 70 containers"));
+        for id in 0..70 {
+            assert!(text.contains(&format!("| dev | a-long-name-for-a-container-{id} | ")));
+        }
+        assert!(text.contains("old: offline"));
+    }
+}

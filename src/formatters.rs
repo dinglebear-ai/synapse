@@ -123,10 +123,15 @@ pub fn render_action_output(
         ("flux", "docker", Some("networks")) => docker::render_docker_networks_markdown(v),
         ("flux", "docker", Some("volumes")) => docker::render_docker_volumes_markdown(v),
         ("flux", "container", Some("list" | "search")) => {
-            let rendered = render_generic_markdown(v);
-            match container::inventory_truncation_message(v) {
-                Some(notice) => format!("{notice}\n\n{rendered}"),
-                None => rendered,
+            if bounded_pretty_json(v, GENERIC_MARKDOWN_MAX_BYTES).1 {
+                // Too long with every detail: one line for each container.
+                container::render_container_table_markdown(v)
+            } else {
+                let rendered = render_generic_markdown(v);
+                match container::inventory_truncation_message(v) {
+                    Some(notice) => format!("{notice}\n\n{rendered}"),
+                    None => rendered,
+                }
             }
         }
         ("flux", "container", Some("inspect")) => container::render_container_inspect_markdown(v),

@@ -34,7 +34,7 @@ impl SshExecutor for PsExec {
         program: &str,
         args: &[&str],
     ) -> anyhow::Result<CommandOutput> {
-        if program == "env" && args.contains(&"ps aux --sort -%mem") {
+        if program == "env" && args.iter().any(|arg| arg.contains("ps aux --sort -%mem;;")) {
             Ok(CommandOutput {
                 stdout: "USER PID %CPU %MEM\nroot 42 1.0 9.5\n".into(),
                 stderr: String::new(),
@@ -230,4 +230,64 @@ fn ps_finds_a_process_by_letters_outside_ascii() {
     child.kill().unwrap();
     child.wait().unwrap();
     assert_eq!(value.unwrap()["rows"].as_array().unwrap().len(), 1);
+}
+
+/// Run the filter on the real command, with `uname` and `ps` replaced by scripts.
+#[cfg(unix)]
+fn ps_as(system: &str, ps: &str, sort: &str) -> std::process::Output {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    for (name, body) in [("uname", format!("echo {system}")), ("ps", ps.to_owned())] {
+        let file = dir.path().join(name);
+        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::process::Command::new("awk")
+        .args([super::FILTER_PS_AWK, &super::ps_command(sort), "9", "", ""])
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.path().display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn ps_sorts_on_systems_without_the_sort_option() {
+    // Like macOS: no `--sort`, and only `-r` and `-m` sort.
+    let ps = r#"case "$*" in *--sort*) exit 1;; "aux -r") echo HEAD; echo by-cpu; exit;;
+"aux -m") echo HEAD; echo by-memory; exit;; esac
+echo HEAD
+echo 'root 7 0 0 0 0 ?? Ss Thu07AM 1101:25.99 old'
+echo 'root 42 0 0 0 0 ?? Ss Thu07AM 9:01.00 new'"#;
+    for (sort, first) in [
+        ("cpu", "by-cpu"),
+        ("mem", "by-memory"),
+        ("pid", "new"),
+        ("time", "old"),
+    ] {
+        let output = ps_as("Darwin", ps, sort);
+        assert!(output.status.success(), "{sort}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines[0], "HEAD", "{sort}");
+        assert!(lines[1].ends_with(first), "{sort}: {text}");
+    }
+    let linux = ps_as("Linux", "echo HEAD; echo \"$*\"", "time");
+    assert_eq!(linux.stdout, b"HEAD\naux --sort -time\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn ps_without_any_output_is_a_failure() {
+    for system in ["Darwin", "Linux"] {
+        // The `awk` of macOS reports a failed command as a success.
+        assert!(!ps_as(system, "exit 0", "cpu").status.success(), "{system}");
+        assert!(!ps_as(system, "exit 1", "pid").status.success(), "{system}");
+    }
 }

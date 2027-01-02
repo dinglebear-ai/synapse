@@ -49,23 +49,48 @@ fn bounded_stats_ids(containers: &[Value]) -> (Vec<String>, usize) {
 // Leave envelope room for errors, metadata and the JSON array.
 const INVENTORY_BYTES: usize = crate::token_limit::MAX_RESPONSE_BYTES * 3 / 4;
 
+/// Rows up to the byte budget, and how many bytes they take.
+#[derive(Default)]
+struct Rows {
+    bytes: usize,
+    kept: Vec<Value>,
+    full: bool,
+}
+
+impl Rows {
+    fn push(&mut self, row: Value) {
+        if self.full {
+            return;
+        }
+        let size = serde_json::to_vec(&row).map_or(INVENTORY_BYTES + 1, |v| v.len() + 1);
+        if self.bytes + size > INVENTORY_BYTES {
+            self.full = true;
+            return;
+        }
+        self.bytes += size;
+        self.kept.push(row);
+    }
+}
+
+/// The matching containers of a host, with and without their labels. Labels take
+/// most of the room, so a list that doesn't fit is sent without them before any
+/// container is left out.
 #[derive(Default)]
 struct Inventory {
     count: usize,
-    bytes: usize,
-    rows: Vec<Value>,
+    labelled: Rows,
+    unlabelled: Rows,
 }
 
 impl Inventory {
     fn push(&mut self, row: Value) {
         self.count += 1;
-        if self.bytes >= INVENTORY_BYTES {
-            return;
+        let mut short = row.clone();
+        if let Some(fields) = short.as_object_mut() {
+            fields.remove("labels");
         }
-        self.bytes += serde_json::to_vec(&row).map_or(INVENTORY_BYTES, |v| v.len() + 1);
-        if self.bytes <= INVENTORY_BYTES {
-            self.rows.push(row);
-        }
+        self.labelled.push(row);
+        self.unlabelled.push(short);
     }
 }
 
@@ -76,30 +101,30 @@ fn inventory_result(outcome: FanoutOutcome<Inventory, String>, query: Option<&st
         FanoutOutcome::PartialSuccess { ok, errors } => (ok, errors),
         FanoutOutcome::AllFailed(errors) => (vec![], errors),
     };
-    let mut rows = Vec::new();
-    let mut total = 0;
-    let mut remaining = INVENTORY_BYTES;
+    let total = ok.iter().map(|(_, batch)| batch.count).sum::<usize>();
+    let (mut labelled, mut unlabelled) = (Rows::default(), Rows::default());
     for (_, batch) in ok {
-        total += batch.count;
-        if remaining == 0 {
-            continue;
-        }
-        if batch.bytes <= remaining {
-            remaining -= batch.bytes;
-            rows.extend(batch.rows);
-        } else {
-            for row in batch.rows {
-                let size = serde_json::to_vec(&row).map_or(INVENTORY_BYTES + 1, |v| v.len() + 1);
-                if size > remaining {
-                    break;
-                }
-                remaining -= size;
-                rows.push(row);
-            }
-            remaining = 0;
-        }
+        batch
+            .labelled
+            .kept
+            .into_iter()
+            .for_each(|row| labelled.push(row));
+        batch
+            .unlabelled
+            .kept
+            .into_iter()
+            .for_each(|row| unlabelled.push(row));
     }
+    let labels_omitted = labelled.kept.len() < total;
+    let rows = if labels_omitted {
+        unlabelled.kept
+    } else {
+        labelled.kept
+    };
     let mut result = json!({"count":total,"partial":partial});
+    if labels_omitted {
+        result["labels_omitted"] = json!(true);
+    }
     if rows.len() < total {
         result["truncated"] = json!(true);
         result["returned"] = json!(rows.len());
