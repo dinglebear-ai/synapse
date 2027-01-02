@@ -392,3 +392,27 @@ fn bounded_inventory_preserves_counts_order_and_partial_errors() {
     assert_eq!(result["containers"][0]["id"], 0);
     assert!(serde_json::to_vec(&result["containers"]).unwrap().len() <= INVENTORY_BYTES + 1);
 }
+
+#[test]
+fn a_long_inventory_leaves_out_labels_before_containers() {
+    use super::{Inventory, inventory_result};
+    let fill = |count: usize| {
+        let mut batch = Inventory::default();
+        for id in 0..count {
+            batch.push(serde_json::json!({
+                "name": format!("app-{id}"), "labels": {"description": "x".repeat(1000)},
+            }));
+        }
+        let outcome = crate::fanout::FanoutOutcome::AllOk(vec![("a".into(), batch)]);
+        inventory_result(outcome, None)
+    };
+    let short = fill(3);
+    assert!(short["containers"][0]["labels"].is_object());
+    assert!(short.get("labels_omitted").is_none());
+
+    let long = fill(70);
+    assert_eq!(long["containers"].as_array().unwrap().len(), 70);
+    assert_eq!(long["labels_omitted"], true);
+    assert!(long["containers"][0].get("labels").is_none());
+    assert!(long.get("truncated").is_none());
+}

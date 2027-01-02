@@ -80,8 +80,9 @@ without a name, and the others what nothing uses. With `volumes`, data is lost. 
   program. You can add `exec_user`, `exec_workdir` and `exec_timeout_ms`, from 1,000 to
   300,000. The default is 30,000.
 
-`list` and `search` give a `count` of everything they found. If the answer got too long, it
-has `truncated: true`, and `returned` says how many are in it. `partial` and `errors` say that
+`list` and `search` give a `count` of everything they found. If the answer got too long, the
+labels are left out first, and it has `labels_omitted: true`. If it is still too long, it has
+`truncated: true`, and `returned` says how many are in it. `partial` and `errors` say that
 a server didn't answer, so the list isn't complete.
 
 ## The server itself

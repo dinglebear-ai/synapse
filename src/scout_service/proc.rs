@@ -23,7 +23,9 @@ const VALID_PS_SORTS: &[&str] = &["cpu", "mem", "pid", "time"];
 ///
 /// The exec layer keeps only the first 16 KiB of an answer, and the full list is
 /// often longer, so a filter that ran here would miss processes. A first line
-/// `[truncated]` says that processes were left out for their size. The command
+/// `[truncated]` says that processes were left out for their size. The `awk` of
+/// macOS doesn't report that a command failed, so no output at all counts as a
+/// failure too. The command
 /// is always one of ours: nothing from the caller may go in there, because `awk`
 /// hands it to a shell. The filter skips that command, and its own process, which
 /// it knows by the name `synapse_ps_filter`: its arguments contain `ARGV[4]`.
@@ -32,6 +34,7 @@ const FILTER_PS_AWK: &str = r#"BEGIN {
   while ((synapse_ps_filter | getline line) > 0) {
     if (!seen++) { header = line; continue }
     if (index(line, "synapse_ps" "_filter") || index(line, synapse_ps_filter)) continue
+    if (line ~ / ps aux( --sort -%?[a-z]+| -[rm])?$/) continue
     if (user != "" && index(line, user) != 1) continue
     if (want != "" && !index(line, want)) continue
     if (count >= keep || cut) continue
@@ -43,8 +46,29 @@ const FILTER_PS_AWK: &str = r#"BEGIN {
   if (cut) print "[truncated]"
   if (seen) print header
   for (i = 0; i < count; i++) print rows[i]
-  exit (failed != 0)
+  exit (failed != 0 || !seen)
 }"#;
+
+/// The command that lists all processes, sorted. GNU `ps` takes the key itself.
+/// The `ps` of macOS and the BSDs has no `--sort`: it sorts by CPU with `-r` and
+/// by memory with `-m`, and `sort` does the rest.
+fn ps_command(sort: &str) -> String {
+    let by_column = |column: u8| {
+        format!(
+            "ps aux | {{ IFS= read -r h || exit 1; printf '%s\\n' \"$h\"; \
+             sort -k{column},{column}nr; }}"
+        )
+    };
+    // `mem` is not a sort key of GNU ps, and its `cpu` is not the percentage in
+    // the %CPU column but a scheduler number that is mostly 0.
+    let (gnu, bsd) = match sort {
+        "mem" => ("-%mem", "ps aux -m".to_owned()),
+        "pid" => ("-pid", by_column(2)),
+        "time" => ("-time", by_column(10)),
+        _ => ("-%cpu", "ps aux -r".to_owned()),
+    };
+    format!("case $(uname) in Darwin|*BSD|DragonFly) {bsd};; *) ps aux --sort {gnu};; esac")
+}
 
 // ─── ps ──────────────────────────────────────────────────────────────────────
 
@@ -73,14 +97,7 @@ pub async fn ps(
         );
     }
 
-    // `mem` is not a sort key of GNU ps, and its `cpu` is not the percentage in
-    // the %CPU column but a scheduler number that is mostly 0.
-    let command = match sort_val {
-        "mem" => "ps aux --sort -%mem",
-        "pid" => "ps aux --sort -pid",
-        "time" => "ps aux --sort -time",
-        _ => "ps aux --sort -%cpu",
-    };
+    let command = ps_command(sort_val);
     let limit = limit.unwrap_or(50) as usize;
     // One more than asked for, to know whether there are more.
     let keep = limit.saturating_add(1).to_string();
@@ -90,7 +107,7 @@ pub async fn ps(
         "LC_ALL=C.UTF-8",
         "awk",
         FILTER_PS_AWK,
-        command,
+        &command,
         &keep,
         user.unwrap_or(""),
         grep.unwrap_or(""),

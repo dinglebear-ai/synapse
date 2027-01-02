@@ -184,6 +184,41 @@ pub fn render_container_list_markdown(data: &Value) -> String {
     lines.join("\n")
 }
 
+/// List containers that are too many to show with every detail: one line each,
+/// with the full name and the host, which other actions need.
+pub(crate) fn render_container_table_markdown(data: &Value) -> String {
+    let rows = data.get("containers").and_then(Value::as_array);
+    let rows = rows.map(Vec::as_slice).unwrap_or_default();
+    let mut lines = vec![
+        "Docker Containers".to_owned(),
+        inventory_truncation_message(data)
+            .unwrap_or_else(|| format!("Showing {} containers", rows.len())),
+        "Ports, IDs and other details: `response_format: \"json\"` or `container inspect`."
+            .to_owned(),
+        String::new(),
+        "| Host | Container | State | Image |".to_owned(),
+        "|------|-----------|-------|-------|".to_owned(),
+    ];
+    for row in rows {
+        let field = |key| row.get(key).and_then(Value::as_str).unwrap_or("—");
+        let state = field("state");
+        lines.push(format!(
+            "| {} | {} | {} {state} | {} |",
+            field("host"),
+            field("name").trim_start_matches('/'),
+            container_status_symbol(state),
+            truncate(field("image"), 60),
+        ));
+    }
+    if let Some(errors) = data.get("errors").and_then(Value::as_object) {
+        lines.push(String::new());
+        for (host, error) in errors {
+            lines.push(format!("✗ {host}: {}", error.as_str().unwrap_or("failed")));
+        }
+    }
+    lines.join("\n")
+}
+
 // ──────────────────────────────────────────────
 // Container inspect
 // ──────────────────────────────────────────────
