@@ -342,7 +342,7 @@ synapse flux --help                     # everything `flux` can do
 synapse scout --help                    # everything `scout` can do
 synapse serve                           # start the server on port 40080
 synapse mcp                             # for an app that starts Synapse itself (stdio)
-synapse watch [--url URL] [--interval N]    # say when a Synapse server goes up or down
+synapse watch [--url URL] [--interval N] [--quiet-until-up]  # say when a Synapse server goes up or down
 synapse doctor [--json]                 # check your settings
 synapse setup check                     # look only: is everything in place?
 synapse setup repair                    # create the settings folder and file

@@ -117,3 +117,25 @@ fn format_event_degraded() {
         "degraded line should include status code"
     );
 }
+
+// ── should_report ─────────────────────────────────────────────────────────────
+
+#[test]
+fn quiet_until_up_says_nothing_before_the_server_was_up() {
+    let down = ServerState::Down;
+    assert!(!should_report(None, down, true));
+    assert!(!should_report(None, ServerState::Degraded(503), true));
+    assert!(should_report(None, ServerState::Up, true));
+    assert!(should_report(Some(ServerState::Up), down, true));
+    assert!(should_report(Some(down), ServerState::Up, true));
+}
+
+#[test]
+fn watch_reports_the_first_state_by_default() {
+    assert!(should_report(None, ServerState::Down, false));
+    assert!(!should_report(
+        Some(ServerState::Down),
+        ServerState::Down,
+        false
+    ));
+}

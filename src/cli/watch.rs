@@ -10,7 +10,8 @@
 //!   DOWN     — connection refused / timeout / DNS failure
 //!
 //! Only state *changes* produce output, so Claude isn't spammed while the
-//! server is stable. The initial state always emits one line.
+//! server is stable. The initial state always emits one line, unless
+//! `--quiet-until-up` is set: then nothing is said before the first UP.
 
 use std::time::{Duration, Instant};
 
@@ -36,10 +37,10 @@ impl std::fmt::Display for ServerState {
 
 /// Run the health watch loop. Exits only on CTRL+C or fatal error.
 ///
-/// Each state change emits exactly one line to stdout. The first poll always
-/// emits regardless of state. All other output goes to stderr so it doesn't
+/// Each state change emits exactly one line to stdout. The first poll emits
+/// regardless of state, or with `quiet_until_up` only once the server is up. All other output goes to stderr so it doesn't
 /// pollute the event stream.
-pub async fn run_watch(base_url: &str, interval_secs: u64) -> Result<()> {
+pub async fn run_watch(base_url: &str, interval_secs: u64, quiet_until_up: bool) -> Result<()> {
     if interval_secs == 0 {
         return Err(anyhow::anyhow!("interval must be at least 1 second"));
     }
@@ -60,9 +61,8 @@ pub async fn run_watch(base_url: &str, interval_secs: u64) -> Result<()> {
 
     loop {
         let current = probe(&client, &health_url).await;
-        let changed = last_state.map(|s| s != current).unwrap_or(true);
 
-        if changed {
+        if should_report(last_state, current, quiet_until_up) {
             let line = format_event(
                 base_url,
                 &current,
@@ -76,6 +76,14 @@ pub async fn run_watch(base_url: &str, interval_secs: u64) -> Result<()> {
         }
 
         tokio::time::sleep(interval).await;
+    }
+}
+
+/// Whether a probe is news. `last` is the state that was reported last.
+fn should_report(last: Option<ServerState>, current: ServerState, quiet_until_up: bool) -> bool {
+    match last {
+        Some(last) => last != current,
+        None => !quiet_until_up || current == ServerState::Up,
     }
 }
 

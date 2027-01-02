@@ -102,6 +102,8 @@ pub enum Command {
         url: Option<String>,
         /// Poll interval in seconds (default: 10).
         interval: u64,
+        /// Say nothing until the server was up once.
+        quiet_until_up: bool,
     },
     Setup(SetupCommand),
 }
@@ -144,7 +146,7 @@ where
                 Some(Command::Doctor { json })
             }
             "watch" => {
-                let (url, interval_arg) = parse_watch_flags(rest)?;
+                let (url, interval_arg, quiet_until_up) = parse_watch_flags(rest)?;
                 let interval = match interval_arg {
                     Some(v) => v.parse().map_err(|_| {
                         anyhow!("watch --interval must be a positive integer number of seconds")
@@ -156,7 +158,11 @@ where
                         "watch --interval must be a positive integer number of seconds"
                     ));
                 }
-                Some(Command::Watch { url, interval })
+                Some(Command::Watch {
+                    url,
+                    interval,
+                    quiet_until_up,
+                })
             }
             "setup" => match rest {
                 [action, flags @ ..] if action == "check" => {
@@ -408,12 +414,18 @@ pub(super) fn parse_optional_response_format(args: &[String]) -> Result<Option<S
     Ok(value)
 }
 
-fn parse_watch_flags(args: &[String]) -> Result<(Option<String>, Option<String>)> {
+fn parse_watch_flags(args: &[String]) -> Result<(Option<String>, Option<String>, bool)> {
     let mut url = None;
+    let mut quiet_until_up = false;
     let mut interval = None;
     let mut index = 0;
     while index < args.len() {
         let flag = args[index].as_str();
+        if flag == "--quiet-until-up" {
+            quiet_until_up = true;
+            index += 1;
+            continue;
+        }
         let target = match flag {
             "--url" => &mut url,
             "--interval" => &mut interval,
@@ -431,7 +443,7 @@ fn parse_watch_flags(args: &[String]) -> Result<(Option<String>, Option<String>)
         *target = Some(value.clone());
         index += 2;
     }
-    Ok((url, interval))
+    Ok((url, interval, quiet_until_up))
 }
 
 #[cfg(test)]

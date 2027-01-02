@@ -139,6 +139,10 @@ fn monitors_invoke_the_path_binary_directly() {
             !command.contains("${user_config"),
             "Claude Code refuses plugin settings in a monitor command: {command}"
         );
+        assert!(
+            command.contains("--quiet-until-up"),
+            "a server on another computer must not be reported as down: {command}"
+        );
     }
 }
 

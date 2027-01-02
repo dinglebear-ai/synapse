@@ -54,6 +54,8 @@ don't reach the server. They belong to a server that you start yourself, so set 
 
 The monitor watches the server on this computer, at the port in your settings. It can't use
 `server_url`, because Claude Code doesn't allow plugin settings in the command of a monitor.
+It says nothing until that server was up once, so it stays quiet if yours is on another
+computer.
 
 ## Rules
 
