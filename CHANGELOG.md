@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                Format: ## [X.Y.Z] — YYYY-MM-DD
                Use Added / Changed / Deprecated / Removed / Fixed / Security headers. -->
 
+## [1.1.2](https://github.com/dinglebear-ai/synapse/compare/v1.1.1...v1.1.2) (2027-01-02)
+
+
+### Fixed
+
+* reach servers with their own known-hosts file, and repair ps, find, status and errors ([#125](https://github.com/dinglebear-ai/synapse/issues/125)) ([908062f](https://github.com/dinglebear-ai/synapse/commit/908062ff60f85097c35f68041782ba1a825063a3))
+
 ## [1.1.1](https://github.com/dinglebear-ai/synapse/compare/v1.1.0...v1.1.1) (2027-01-02)
 
 
