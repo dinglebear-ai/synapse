@@ -13,12 +13,14 @@
 //! `SYNAPSE_HOSTS_CONFIG` / `SYNAPSE_CONFIG_FILE` / `~/.ssh/config`.
 
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 const SERVICE_HOME_DIRNAME: &str = ".synapse";
 
 mod env;
 
 pub use env::load_dotenv_environment;
+pub(crate) use env::parse_dotenv;
 
 /// Recover only the persisted encryption key when setup uses a plugin-specific appdata path.
 pub(crate) fn persisted_token_encryption_key(
@@ -29,7 +31,7 @@ pub(crate) fn persisted_token_encryption_key(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    Ok(env::parse_dotenv(&contents, path)?
+    Ok(parse_dotenv(&contents, path)?
         .into_iter()
         .rev()
         .find_map(|(key, value)| {
@@ -233,11 +235,34 @@ fn default_server_name() -> String {
 fn default_max_concurrency() -> usize {
     50
 }
+const SQLITE_FILE: &str = "auth.db";
+const KEY_FILE: &str = "auth-jwt.pem";
+
 fn default_auth_sqlite_path() -> String {
-    "/data/auth.db".into()
+    default_auth_path(SQLITE_FILE)
 }
 fn default_auth_key_path() -> String {
-    "/data/auth-jwt.pem".into()
+    default_auth_path(KEY_FILE)
+}
+
+fn default_auth_path(file: &str) -> String {
+    let data_dir = service_data_dir().ok();
+    auth_dir(Path::new("/data"), data_dir.as_deref())
+        .join(file)
+        .display()
+        .to_string()
+}
+
+/// Sign-ins live in the data folder. Older versions always used `/data`, also
+/// outside Docker, so files that are already there stay in use.
+fn auth_dir<'a>(older: &'a Path, data_dir: Option<&'a Path>) -> &'a Path {
+    let in_use = [SQLITE_FILE, KEY_FILE]
+        .iter()
+        .any(|file| older.join(file).is_file());
+    match data_dir {
+        Some(data_dir) if !in_use => data_dir,
+        _ => older,
+    }
 }
 fn default_access_token_ttl_secs() -> u64 {
     3600
@@ -445,7 +470,7 @@ impl Config {
 }
 
 #[cfg(test)]
-use env::{apply_config_env_value, parse_dotenv};
+use env::apply_config_env_value;
 
 #[cfg(test)]
 #[path = "config_tests.rs"]

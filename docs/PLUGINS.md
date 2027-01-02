@@ -52,8 +52,10 @@ don't reach the server. They belong to a server that you start yourself, so set 
 | `synapse_hosts_config` | `SYNAPSE_HOSTS_CONFIG` |
 | `synapse_config_file` | `SYNAPSE_CONFIG_FILE` |
 
-The monitor doesn't start in newer versions of Claude Code. They don't allow
-`${user_config.server_url}` in the command of a monitor.
+The monitor watches the server on this computer, at the port in your settings. It can't use
+`server_url`, because Claude Code doesn't allow plugin settings in the command of a monitor.
+It says nothing until that server was up once, so it stays quiet if yours is on another
+computer.
 
 ## Rules
 

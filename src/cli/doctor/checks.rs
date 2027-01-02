@@ -106,11 +106,8 @@ pub fn check_dir_writable(label: &str, dir: &Path) -> DoctorCheck {
 
 /// Check that the binary is on `$PATH`.
 ///
-/// Claude Code stdio config (`~/.claude/settings.json`) resolves the binary by
-/// name. If it is not in PATH the stdio transport will silently fail.
-///
-/// # TEMPLATE
-/// Replace `"synapse"` with your binary name (matches Cargo.toml `[[bin]] name`).
+/// It doesn't have to be: with npx, Docker or a full path Synapse runs fine. So a
+/// missing binary is only mentioned, not counted as a failure.
 pub fn check_binary_in_path(binary: &str) -> DoctorCheck {
     let path_var = std::env::var("PATH").unwrap_or_default();
     for dir in path_var.split(':') {
@@ -124,14 +121,11 @@ pub fn check_binary_in_path(binary: &str) -> DoctorCheck {
         }
     }
 
-    DoctorCheck::fail(
+    DoctorCheck::pass(
         "config",
         format!("Binary in PATH: {binary}"),
         format!(
-            "`{binary}` not found in $PATH.\n    \
-             → Run: install.sh   (installs to ~/.local/bin)\n    \
-             → Or:  cargo install --path .  (builds from source)\n    \
-             → Then add ~/.local/bin to your PATH."
+            "not found. That's fine with npx or Docker, or if your app has the full path to `{binary}`"
         ),
     )
 }
@@ -156,8 +150,7 @@ pub fn check_port_available(host: &str, port: u16) -> DoctorCheck {
             format!(
                 "Bind address {bind} is unavailable: {e}\n    \
                  → Set SYNAPSE_MCP_PORT to a different port.\n    \
-                 → Or stop the process using this address: ss -tlnp | grep :{port}\n    \
-                 TEMPLATE: Replace SYNAPSE_MCP_PORT with your service prefix."
+                 → Or stop the process using this address: ss -tlnp | grep :{port}"
             ),
         ),
     }
@@ -201,8 +194,7 @@ pub fn check_auth_config(config: &Config) -> DoctorCheck {
                  1. Bind to loopback:    SYNAPSE_MCP_HOST=127.0.0.1\n    \
                  2. Set a bearer token:  SYNAPSE_MCP_TOKEN=$(openssl rand -hex 32)\n    \
                  3. Enable OAuth:        SYNAPSE_MCP_AUTH_MODE=oauth\n    \
-                 4. Trusted gateway:     SYNAPSE_NOAUTH=true (isolated gateway-only network)\n    \
-                 TEMPLATE: Replace SYNAPSE_ prefix with your service prefix."
+                 4. Trusted gateway:     SYNAPSE_NOAUTH=true (isolated gateway-only network)"
             ),
         ),
     }

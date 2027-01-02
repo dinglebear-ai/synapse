@@ -63,15 +63,11 @@ fn main() -> Result<()> {
 /// plugin users install the binary without needing a Rust toolchain — `install.sh`
 /// downloads the LFS object directly.
 ///
-/// TEMPLATE: Replace "example" with your binary name throughout this function.
-///           The binary name must match Cargo.toml `[[bin]] name = "..."`.
-///
 /// After running `cargo xtask dist`:
-///   1. Commit bin/example
+///   1. Commit bin/synapse
 ///   2. Push — Git LFS uploads the binary automatically
 fn dist() -> Result<()> {
-    // TEMPLATE: Replace "example" with your binary name.
-    const BINARY_NAME: &str = "example";
+    const BINARY_NAME: &str = "synapse";
 
     println!("==> Building release binary: {BINARY_NAME}");
     run_cargo(&["build", "--release", "--locked"])?;
@@ -426,14 +422,14 @@ fn check_env() -> Result<()> {
     // TEMPLATE: Optional variables — server boots without them but warns.
     const OPTIONAL_VARS: &[(&str, &str)] = &[
         (
-            "EXAMPLE_MCP_TOKEN",
+            "SYNAPSE_MCP_TOKEN",
             "Static bearer token for /mcp (required in production; omit only in loopback dev mode)",
         ),
         (
-            "EXAMPLE_MCP_HOST",
-            "Bind host (default 0.0.0.0 — set to 127.0.0.1 for local-only)",
+            "SYNAPSE_MCP_HOST",
+            "Bind host (default 127.0.0.1, this computer only)",
         ),
-        ("EXAMPLE_MCP_PORT", "Bind port (default 3000)"),
+        ("SYNAPSE_MCP_PORT", "Bind port (default 40080)"),
         (
             "RUST_LOG",
             "Log filter (e.g. info,rmcp=warn — default: info in server mode, warn in stdio/cli)",

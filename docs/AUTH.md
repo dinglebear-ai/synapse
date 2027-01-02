@@ -30,15 +30,9 @@ only you use Synapse, on one computer, you don't need it: use `synapse mcp`.
 
    Make the last one with `openssl rand -hex 32`. Store it with your secrets and don't
    change it later.
-4. If you don't use Docker, also say where sign-ins are kept. The default is the folder
-   `/data`, which most computers don't have:
-
-   ```bash
-   SYNAPSE_MCP_AUTH_SQLITE_PATH=/home/you/.synapse/auth.db
-   SYNAPSE_MCP_AUTH_KEY_PATH=/home/you/.synapse/auth-jwt.pem
-   ```
-
-   Keep both files when you update, or everyone has to sign in again.
+4. Keep `auth.db` and `auth-jwt.pem` in `~/.synapse` when you update, or everyone has to sign in
+   again. Versions up to 1.0.0 keep them in the folder `/data`, also without Docker. Files that
+   are already there stay in use.
 5. Start `synapse serve` and connect a test app before you rely on it.
 
 With `SYNAPSE_MCP_HOST=127.0.0.1` there is no sign-in, and everyone who reaches Synapse gets
