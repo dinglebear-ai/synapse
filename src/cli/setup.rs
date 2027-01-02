@@ -315,8 +315,12 @@ fn env_settings(config: &Config) -> Vec<(String, String)> {
         "SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY",
         mcp.auth.token_encryption_key.as_deref(),
     );
-    if mcp.auth.mode == AuthMode::OAuth {
-        add("SYNAPSE_MCP_AUTH_MODE", Some("oauth"));
+    let oauth = mcp.auth.mode == AuthMode::OAuth;
+    add(
+        "SYNAPSE_MCP_AUTH_MODE",
+        Some(if oauth { "oauth" } else { "bearer" }),
+    );
+    if oauth {
         add("SYNAPSE_MCP_PUBLIC_URL", mcp.auth.public_url.as_deref());
         add(
             "SYNAPSE_MCP_GOOGLE_CLIENT_ID",
