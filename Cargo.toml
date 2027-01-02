@@ -53,7 +53,7 @@ categories = [
   "development-tools",
 ]
 keywords = ["mcp", "docker", "ssh", "zfs", "homelab"]
-description = "Host, Docker, Compose, SSH, logs, ZFS, and file operations over MCP and CLI."
+description = "Lets your AI app look after your servers: Docker, Compose, SSH, logs, ZFS and files."
 publish = false
 autobins = false
 

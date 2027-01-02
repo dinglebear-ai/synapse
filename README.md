@@ -1,167 +1,148 @@
 ![Synapse](https://raw.githubusercontent.com/dinglebear-ai/synapse/main/assets/brand/banner.png)
 
-# synapse-rmcp
+# synapse
 
-Host, Docker, Compose, SSH, logs, ZFS, and file operations over MCP and CLI.
+Lets your AI app look after your servers: Docker, Compose, SSH, logs, ZFS and files.
 
-Synapse is a Rust port of
-[synapse-mcp](https://github.com/dinglebear-ai/synapse-mcp), built with the
-[rmcp](https://github.com/modelcontextprotocol/rust-sdk) framework.
+Ask your assistant "which containers keep restarting?", "how full are my disks?" or
+"restart the media stack on the NAS". Synapse does it on this computer, and on your other
+servers over SSH. You can do the same things by hand with the `synapse` command.
 
-The server exposes 60 typed MCP tools plus equivalent CLI
-commands, with a versioned action-level compatibility fixture. See [known parity gaps](#known-parity-gaps) for features that are not ported.
+Synapse is an MCP server: a program that gives an AI app new tools. MCP is the standard
+that apps such as Claude and Codex use to talk to them.
+
+**It can change your servers.** 21 of the 59 things it can do change something. The 12 that
+can lose work, such as stopping a container or cleaning up images, ask you first. The other
+9, such as restarting a container, work at once. Read [Keep it safe](#keep-it-safe) first.
+
+It can't open a shell on your servers, and it never asks for passwords or keys in a tool. It
+uses the SSH settings you already have.
 
 ## Contents
 
-- [Naming](#naming)
-- [Capabilities And Boundaries](#capabilities-and-boundaries)
-- [Install](#install)
-- [Quickstart](#quickstart)
-- [Client Configuration](#client-configuration)
-- [Plugin Packages](#plugin-packages)
-- [Runtime Surfaces](#runtime-surfaces)
-- [MCP Tool Reference](#mcp-tool-reference)
-- [CLI Reference](#cli-reference)
-- [Authentication](#authentication)
-- [Safety And Trust Model](#safety-and-trust-model)
-- [Distribution Contract](#distribution-contract)
-- [Verification](#verification)
-- [Deployment](#deployment)
-- [Troubleshooting](#troubleshooting)
-- [Tools and Actions](#tools-and-actions)
-- [Known Parity Gaps](#known-parity-gaps)
-- [Configuration](#configuration)
-- [Run](#run)
-- [Architecture](#architecture)
-- [Development](#development)
-- [Documentation](#documentation)
-- [Related Servers](#related-servers)
+- [Install it](#install-it)
+- [Try it](#try-it)
+- [Connect it to your AI app](#connect-it-to-your-ai-app)
+- [Add your servers](#add-your-servers)
+- [What it can do](#what-it-can-do)
+- [Use the command line](#use-the-command-line)
+- [Settings](#settings)
+- [Who can use it](#who-can-use-it)
+- [Keep it safe](#keep-it-safe)
+- [Run it all the time](#run-it-all-the-time)
+- [When something goes wrong](#when-something-goes-wrong)
+- [How it works](#how-it-works)
+- [Work on the code](#work-on-the-code)
+- [Names](#names)
+- [Related servers](#related-servers)
+- [More docs](#more-docs)
 - [License](#license)
 
-## Naming
+## Install it
 
-The repository is `synapse-rmcp`, the Rust crate is `synapse`, the MCP server
-identity is `synapse`, and the installed binary is `synapse`. The npm launcher
-package is `synapse-rmcp`.
+Pick one way. If you have Node.js, `npx` is the quickest: it downloads Synapse and runs it.
 
-Across most of the RMCP family, naming follows
-`repo=<service>-rmcp`, `npm=<service>-rmcp`, and `CLI=r<service>`. Synapse is an
-exception because it is a Rust port of the older TypeScript `synapse-mcp`
-project and keeps the operator-facing `synapse` binary.
+| Way | Command | Good for |
+|---|---|---|
+| npx | `npx -y @dinglebear/synapse --help` | Trying it out, and AI apps on your own computer |
+| npm | `npm i -g @dinglebear/synapse` | Having the `synapse` command everywhere |
+| Install script | `curl -fsSL https://raw.githubusercontent.com/dinglebear-ai/synapse/main/install.sh \| bash` | A computer without Node.js |
+| Docker | See [With Docker](#with-docker) | One server that several apps share |
+| From source | `cargo build --release` | Working on the code, and Macs for now |
 
-## Capabilities And Boundaries
+> **The newest release is 1.0.0, and this README is a little ahead of it.** In 1.0.0 your AI
+> app sees 2 tools, `flux` and `scout`, and you say what you want with `action` and
+> `subaction`. The next release has one tool for each thing, 60 in all. Both can do the same.
+> The ready-made download of 1.0.0 only works on Linux (x64). From the next release on it also
+> works on Macs with Apple Silicon.
 
-Synapse provides local Docker, Compose, host, SSH, log, ZFS, and file-operation
-workflows through two operation families and the equivalent CLI:
+The install script puts `synapse` in `~/.local/bin`. Set `SYNAPSE_INSTALL_DIR` to use another
+folder, and `SYNAPSE_VERSION` to pick a release, such as `v1.0.0`. If you had an older
+version, it stays there as `synapse.previous`. Both the script and npx compare the download
+with its checksum.
 
-- `flux` manages Docker infrastructure, containers, Compose projects, and host
-  inspection.
-- `scout` handles SSH/local host inspection, safe file reads, allowlisted
-  command execution, bounded descriptor-confined file transfer, ZFS introspection,
-  and log retrieval.
-- REST exists only as a compatibility shim for a subset of actions.
-- The web surface is a lightweight static admin shell, not a full dashboard.
+On a Mac, Synapse can look after your other servers. It can't read files or run commands on
+the Mac itself yet, and says so.
 
-**Not for:** arbitrary shell access, unaudited remote mutation, or bypassing
-host SSH trust. Destructive Docker/Compose/exec/file-transfer actions require
-explicit host targets and confirmation policy.
+### Build it from source
 
-MCP callers never provide credentials, tokens, keys, or secrets as action
-arguments. Tokens, OAuth settings, host topology, SSH trust, and allowlists live
-in server-side configuration or the local SSH environment.
-
-## Install
-
-Use the npm launcher for stdio MCP or CLI access without a manual binary
-install:
+You need Rust 1.99.1 or newer.
 
 ```bash
-npx -y @dinglebear/synapse --help
-npx -y @dinglebear/synapse mcp
-```
-
-For a permanent command:
-
-```bash
-npm i -g @dinglebear/synapse
-synapse --version
-```
-
-The npm package downloads the `synapse` binary from GitHub Releases during
-`postinstall`, keeping the release tag aligned with
-`packages/synapse-rmcp/package.json`.
-
-From source:
-
-```bash
+git clone https://github.com/dinglebear-ai/synapse
+cd synapse
 cargo build --release
+./target/release/synapse --help
 ```
 
-The production image includes Python 3 plus the official Docker CLI/Compose
-plugin because Scout's remote descriptor wrappers and Flux Compose operations
-invoke those runtime tools. The image does not contain a Docker daemon; Flux
-uses the mounted socket or SSH-forwarded remote socket. Persistent appdata lives
-at `~/.synapse` on the host and `/data` in the container.
+To use it from anywhere, run `./target/release/synapse setup install`. It copies Synapse into
+`~/.local/bin`.
 
-## Quickstart
+## Try it
 
-The first-screen 30-second path is:
+You don't have to set anything up. Synapse already knows this computer, which it calls
+`local`, and the servers in your `~/.ssh/config`.
 
 ```bash
-npx -y @dinglebear/synapse mcp
+npx -y @dinglebear/synapse scout nodes
+npx -y @dinglebear/synapse flux host resources --host local
+npx -y @dinglebear/synapse flux container list --host local
 ```
 
-Then configure an MCP client with stdio:
+The first shows the servers it knows. The second shows how busy this computer is. The third
+shows its containers, if it has Docker. All three only look.
+
+## Connect it to your AI app
+
+There are 2 ways to connect:
+
+- **On the same computer (stdio).** The app starts Synapse itself and talks to it directly.
+  This is the simplest way, and it can do everything.
+- **Over the network (HTTP).** You start Synapse once, and one or more apps connect to its
+  address.
+
+### Claude Code, on the same computer
+
+```bash
+claude mcp add synapse -- npx -y @dinglebear/synapse mcp
+```
+
+Or put it in a project's `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "synapse": {
       "command": "npx",
-      "args": ["-y", "synapse-rmcp", "mcp"]
+      "args": ["-y", "@dinglebear/synapse", "mcp"]
     }
   }
 }
 ```
 
-Start with a read-only call:
+### Claude Code, over the network
 
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "tools/call",
-  "params": {
-    "name": "scout",
-    "arguments": {
-      "action": "nodes"
-    }
-  }
-}
+Start Synapse first. It only answers apps on the same computer, and needs no password:
+
+```bash
+npx -y @dinglebear/synapse serve
 ```
 
-## Client Configuration
+Check that it runs, then connect to it:
 
-stdio is preferred for local MCP clients:
+```bash
+curl -sf http://127.0.0.1:40080/health
+claude mcp add --transport http synapse http://127.0.0.1:40080/mcp
+```
+
+If Synapse asks for a password, send it along. With a password, apps can only look:
 
 ```json
 {
   "mcpServers": {
     "synapse": {
-      "command": "synapse",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-Streamable HTTP uses `/mcp` on the configured host and port:
-
-```json
-{
-  "mcpServers": {
-    "synapse": {
-      "url": "http://127.0.0.1:40080/mcp",
+      "type": "http",
+      "url": "http://192.168.1.5:40080/mcp",
       "headers": {
         "Authorization": "Bearer ${SYNAPSE_MCP_TOKEN}"
       }
@@ -170,438 +151,469 @@ Streamable HTTP uses `/mcp` on the configured host and port:
 }
 ```
 
-## Plugin Packages
-
-`plugins/synapse/` ships Claude Code, Codex, and Gemini CLI manifests that all
-point at the same HTTP MCP endpoint and the same shared skill.
-
-These packages contain **no lifecycle hooks**. Connecting to a server that is
-already running needs no setup — the manifests substitute your `server_url` and
-`api_token` directly. If this machine also *runs* the server, bootstrap it once
-by hand:
+### Codex
 
 ```bash
-synapse setup install                  # put/refresh the binary on PATH
-synapse setup plugin-hook              # check, then repair on blocking failures
-synapse setup plugin-hook --no-repair  # audit only; never mutates appdata
+codex mcp add synapse -- npx -y @dinglebear/synapse mcp
 ```
 
-Export the relevant `SYNAPSE_*` variables (or write them to `~/.synapse/.env`)
-first; `plugins/README.md` maps each plugin option to its variable. Re-run
-`synapse setup install` after a plugin update.
+Or in Codex's `config.toml`:
 
-## Runtime Surfaces
+```toml
+[mcp_servers.synapse]
+command = "npx"
+args = ["-y", "@dinglebear/synapse", "mcp"]
+```
 
-| Surface | Status | Purpose |
-|---|---:|---|
-| MCP | Required | Typed `flux_*` and `scout_*` tools |
-| CLI | Required | Scriptable parity surface for operators |
-| REST | Compatibility | Thin local action endpoint for 14 of 59 actions |
-| Web | Present | Lightweight static admin shell |
+### Other apps
 
-## MCP Tool Reference
-
-Synapse exposes two operation families:
-
-- `flux`: Docker daemon, container, host, and Compose operations.
-- `scout`: SSH/local host inspection, filesystem reads, allowlisted exec,
-  multi-host emit, file beam, ZFS, and logs.
-
-Each operation has a dedicated tool and a focused input schema. There are
-60 tools for 59 registry entries because each family has its own help tool.
-Omit `action` and `subaction`; the name fixes the route. Refresh your client
-catalog after upgrading. Existing clients can still call the old `flux` and
-`scout` routers, but they no longer appear in `tools/list`. CLI and REST are unchanged.
+Most apps accept settings like these, with Synapse installed on your computer:
 
 ```json
-{"name":"flux_docker_info","arguments":{}}
+{
+  "command": "synapse",
+  "args": ["mcp"]
+}
 ```
+
+To share one Synapse between several apps, you can also add it to
+[Labby](https://github.com/dinglebear-ai/labby) as an HTTP server.
+
+### Use the plugin
+
+There are plugins for Claude Code, Codex and Gemini CLI. They add the tools and a skill that
+teaches your assistant to use them well. Use a plugin or add the server by hand, not both, or
+you get every tool twice. The [plugin page](https://github.com/dinglebear-ai/synapse/blob/main/plugins/README.md) helps you pick one.
+
+### Without an app
+
+You can call a tool by hand to see what it returns:
+
+```bash
+curl -s -X POST http://127.0.0.1:40080/mcp \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"scout","arguments":{"action":"nodes"}}}'
+```
+
+## Add your servers
+
+Synapse reaches other servers with SSH, the way you do in a terminal. Every server in
+`~/.ssh/config` is added by itself, except names with `*` and the addresses of GitHub, GitLab
+and Bitbucket.
+
+For each server:
+
+1. Connect once by hand, with `ssh <name>`, and accept its key. Synapse refuses servers it has
+   never seen. It can't type a password either, so set up an SSH key.
+2. Make sure Python 3 is installed there, which Synapse needs to read files safely. For
+   Compose, the server also needs Docker with the Compose plugin.
+
+To say more about a server, such as which folders Synapse may read, write a file
+`~/.config/synapse-mcp/config.json`:
 
 ```json
-{"name":"scout_nodes","arguments":{}}
+{
+  "hosts": [
+    {
+      "name": "nas",
+      "host": "192.168.1.20",
+      "sshUser": "admin",
+      "scoutReadRoots": ["/var/log", "/mnt/user/appdata"],
+      "composeSearchPaths": ["/mnt/user/compose"]
+    }
+  ]
+}
 ```
 
-The detailed action tables below are curated README reference material. The
-generated runtime MCP schema and the Rust action definitions are the source of
-truth for the live tool contract.
-
-## CLI Reference
-
-Common commands:
-
-```bash
-synapse flux docker info
-synapse flux container list
-synapse flux compose list --host myhost
-synapse scout nodes
-synapse scout exec --host myhost --command hostname
-synapse scout zfs pools --host myhost
-synapse scout logs journal --host myhost --unit docker
-```
-
-## Authentication
-
-Mounted HTTP supports bearer and Google OAuth modes. Loopback stdio/local dev
-can run without mounted HTTP auth. Important variables:
-
-```bash
-SYNAPSE_MCP_HOST=127.0.0.1
-SYNAPSE_MCP_PORT=40080
-SYNAPSE_MCP_TOKEN=change-me
-SYNAPSE_MCP_AUTH_MODE=bearer
-```
-
-See [Configuration](#configuration) and `docs/CONFIG.md` for the full auth
-matrix.
-
-## Safety And Trust Model
-
-Synapse separates read and write scopes (`synapse:read`, `synapse:write`) and
-uses confirmation gates for destructive operations. `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`
-can skip prompts only in loopback-safe contexts. Host `protocol` is authoritative
-and defaults to SSH when omitted; local execution requires the explicit built-in
-`local` host or `protocol: "local"`. SSH host trust is delegated to OpenSSH
-known-hosts behavior, and command execution uses execvp/argv semantics without
-shell interpolation. `scout beam` enforces both endpoints' configured read roots,
-blocks sensitive and symlinked paths, and caps each transfer at 64 MiB.
-
-`scout exec` and `scout emit` accept only these 18 typed commands
-(`ALLOWED_READ_COMMANDS` in `src/synapse/command_policy.rs`):
-
-`cat`, `head`, `tail`, `grep`, `rg`, `ls`, `tree`, `wc`, `uniq`, `diff`, `stat`,
-`file`, `du`, `df`, `pwd`, `hostname`, `uptime`, `whoami`
-
-`git` is deliberately excluded, as are shells, interpreters, network clients, and
-mutating tools (`EXEC_DENYLIST`). There is no `find` or `sort` in the allowlist —
-use the dedicated `scout find` action for filesystem search. Per-host custom
-commands may be enabled via `execAllowlist`, but receive a zero-argument policy
-until a typed argument policy is registered.
-
-## Distribution Contract
-
-The source of truth for release identity is the version shared by `Cargo.toml`,
-`.release-please-manifest.json`, `packages/synapse-rmcp/package.json`, release
-artifacts, and `server.json`.
-
-Distribution/version invariants:
-
-- The npm package downloads the matching GitHub Release binary.
-- The installed binary remains `synapse`.
-- `server.json` must point at `ghcr.io/dinglebear-ai/synapse:<version>`.
-- Plugin manifests stay versionless where marketplaces derive identity from git
-  state.
-- Generated docs and schemas must come from source-controlled generation
-  inputs; curated README/docs should point at source-of-truth files for details.
-
-## Verification
-
-```bash
-just validate-plugin          # plugin manifests, MCP config, monitors, skills
-npm --prefix packages/synapse-rmcp run check
-cargo fmt --check
-cargo check
-cargo test
-git diff --check
-```
-
-## Deployment
-
-For a persistent mounted HTTP server:
-
-```bash
-SYNAPSE_MCP_HOST=0.0.0.0 \
-SYNAPSE_MCP_PORT=40080 \
-SYNAPSE_MCP_TOKEN=change-me \
-synapse serve
-```
-
-Use bearer or OAuth before exposing the endpoint beyond loopback. Production
-Docker/Compose notes live in `docs/DEPLOYMENT.md` and `docs/DOCKER.md` when
-present; local operator usage can stay on stdio.
-
-## Troubleshooting
-
-- `401` or `403` from `/mcp`: check bearer/OAuth settings and gateway headers.
-- no hosts appear: check `SYNAPSE_HOSTS_CONFIG`, `SYNAPSE_CONFIG_FILE`, and
-  `~/.ssh/config`.
-- destructive actions are refused: confirm the host target and confirmation
-  policy.
-- SSH errors: verify OpenSSH known_hosts, mux/socket availability, and host
-  reachability outside Synapse first.
-
-## Tools and Actions
-
-### `flux` — Docker infrastructure management
-
-#### `flux docker` — Docker daemon operations (9 actions)
-
-| Subaction | Scope | Description |
-|---|---|---|
-| `info` | `synapse:read` | Docker daemon information |
-| `df` | `synapse:read` | Docker disk usage |
-| `images` | `synapse:read` | List Docker images; `dangling_only` to filter untagged |
-| `networks` | `synapse:read` | List Docker networks |
-| `volumes` | `synapse:read` | List Docker volumes |
-| `pull` | `synapse:write` | Pull a Docker image; requires `host`, `image` |
-| `build` | `synapse:write` | Build a Docker image; requires `host`, `context`, `tag`; optional `dockerfile`, `no_cache` |
-| `rmi` | `synapse:write` | Remove a Docker image; requires `host`, `image`, `force=true` |
-| `prune` | `synapse:write` | Remove unused resources; requires `host`, `prune_target`, `force=true` |
-
-#### `flux container` — Container lifecycle + inspection (14 actions)
-
-| Subaction | Scope | Description |
-|---|---|---|
-| `list` | `synapse:read` | List containers; optional `state`, `name_filter`, `image_filter`, `label_filter` |
-| `inspect` | `synapse:read` | Detailed container info; requires `container_id`; optional `summary` |
-| `logs` | `synapse:read` | Container logs; requires `container_id`; optional `lines`, `since`, `until`, `grep`, `stream` |
-| `stats` | `synapse:read` | Resource usage stats; optional `container_id` |
-| `top` | `synapse:read` | Show running processes; requires `container_id` |
-| `search` | `synapse:read` | Full-text search by name/image/labels; requires `query` |
-| `start` | `synapse:write` | Start a stopped container; requires `host`, `container_id` |
-| `stop` | `synapse:write` | Stop a running container (destructive); requires `host`, `container_id` |
-| `restart` | `synapse:write` | Restart a container; requires `host`, `container_id` |
-| `pause` | `synapse:write` | Pause a running container; requires `host`, `container_id` |
-| `resume` | `synapse:write` | Resume a paused container; requires `host`, `container_id` |
-| `pull` | `synapse:write` | Pull latest image for a container; requires `host`, `container_id` |
-| `recreate` | `synapse:write` | Recreate container with image pull (destructive); requires `host`, `container_id`; optional `pull` (default true) |
-| `exec` | `synapse:write` | Execute command inside container (destructive, execvp); requires `host`, `container_id`, `command` array |
-
-List/search `count` is the total observed matches on successful hosts. A bounded response includes `truncated: true` and `returned`; `partial` indicates host errors.
-
-#### `flux host` — Host inspection (9 actions)
-
-| Subaction | Scope | Description |
-|---|---|---|
-| `status` | `synapse:read` | Check Docker connectivity on a host |
-| `info` | `synapse:read` | OS, kernel, architecture |
-| `uptime` | `synapse:read` | System uptime |
-| `resources` | `synapse:read` | CPU, memory, disk usage |
-| `services` | `synapse:read` | Systemd service status; requires `host`; optional `state`, `service` |
-| `network` | `synapse:read` | Network interfaces |
-| `mounts` | `synapse:read` | Mounted filesystems; requires `host` |
-| `ports` | `synapse:read` | Port mappings; requires `host`; optional `protocol`, `limit`, `offset` |
-| `doctor` | `synapse:read` | Diagnostic checks; requires `host`; optional `checks` (comma-separated) |
-
-#### `flux compose` — Docker Compose project management (10 actions)
-
-| Subaction | Scope | Description |
-|---|---|---|
-| `list` | `synapse:read` | List all Docker Compose projects; requires `host` |
-| `status` | `synapse:read` | Get project service status; requires `host`, `project`; optional `service` |
-| `up` | `synapse:write` | Start a compose project; requires `host`, `project` |
-| `down` | `synapse:write` | Stop a compose project (destructive); requires `host`, `project`; optional `remove_volumes`, `force` |
-| `restart` | `synapse:write` | Restart a compose project (destructive); requires `host`, `project` |
-| `recreate` | `synapse:write` | Recreate compose containers (destructive); requires `host`, `project` |
-| `logs` | `synapse:read` | Get project logs; requires `host`, `project`; optional `service`, `lines`, `since` |
-| `build` | `synapse:write` | Build compose project images; requires `host`, `project`; optional `service` |
-| `pull` | `synapse:write` | Pull compose project images; requires `host`, `project`; optional `service` |
-| `refresh` | `synapse:read` | Refresh compose project cache; requires `host` |
-
-#### `flux help` — Auto-generated flux docs
-
-| Action | Scope | Description |
-|---|---|---|
-| `help` | public | Return flux action reference; optional `topic` (e.g. `"container:list"`), `format` (`markdown`\|`json`) |
-
----
-
-### `scout` — SSH/local host inspection
-
-#### Scout simple actions (9 actions)
-
-| Action | Scope | Description |
-|---|---|---|
-| `nodes` | `synapse:read` | List all configured SSH hosts |
-| `peek` | `synapse:read` | Read a file or directory listing; requires `host`, `path`; optional `tree`, `depth` |
-| `find` | `synapse:read` | Find files by glob; requires `host`, `path`, `pattern`; optional `depth`, `limit` |
-| `ps` | `synapse:read` | List processes; requires `host`; optional `sort` (`cpu`\|`mem`\|`pid`\|`time`), `grep`, `user`, `limit` |
-| `df` | `synapse:read` | Disk usage; requires `host`; optional `path` |
-| `delta` | `synapse:read` | Compare files or content; requires `source_host`, `source_path`; then either `target_host`+`target_path` or `content` |
-| `exec` | `synapse:write` | Execute allowlisted command (destructive, execvp); requires `host`, `command`; optional `path`, `args`, `timeout_secs` |
-| `emit` | `synapse:write` | Multi-host execution (destructive); requires `targets` array, `command`; optional `args`, `timeout_secs` |
-| `beam` | `synapse:write` | Bounded root-confined file transfer (destructive); requires `source_host`, `source_path`, `dest_host`, `dest_path`; both paths must be under configured Scout/Compose roots |
-
-Process results distinguish row-limit truncation from `transport_truncated`; the latter means the source output was incomplete before filtering.
-
-#### `scout zfs` — ZFS introspection (3 subactions)
-
-| Subaction | Scope | Description |
-|---|---|---|
-| `pools` | `synapse:read` | List ZFS pools; requires `host`; optional `pool` name filter |
-| `datasets` | `synapse:read` | List ZFS datasets; requires `host`; optional `pool`, `dataset_type`, `recursive` |
-| `snapshots` | `synapse:read` | List ZFS snapshots; requires `host`; optional `pool`, `dataset`, `limit` |
-
-#### `scout logs` — Log retrieval (4 subactions)
-
-| Subaction | Scope | Description |
-|---|---|---|
-| `syslog` | `synapse:read` | Read `/var/log/syslog` (falls back to `/var/log/messages`); requires `host`; optional `lines`, `grep` |
-| `journal` | `synapse:read` | Read systemd journal; requires `host`; optional `lines`, `unit`, `priority`, `since`, `until`, `grep` |
-| `dmesg` | `synapse:read` | Read kernel ring buffer; requires `host`; optional `lines`, `grep` |
-| `auth` | `synapse:read` | Read `/var/log/auth.log` (falls back to `/var/log/secure`); requires `host`; optional `lines`, `grep` |
-
-#### `scout help` — Auto-generated scout docs
-
-| Action | Scope | Description |
-|---|---|---|
-| `help` | public | Return scout action reference; optional `topic` (e.g. `"zfs:pools"`), `format` (`markdown`\|`json`) |
-
-## Known Parity Gaps
-
-The predecessor inventory is not available in a clean checkout. CI verifies the versioned Rust action table (59 unique actions), not the original TypeScript implementation. The following original features are **not yet ported**:
-
-### Not ported
-
-| Feature | Description |
+| Field | What it is |
 |---|---|
-| `claude/channel` notifications | Original forwards Docker events and log tails as `notifications/claude/channel` MCP notifications. No equivalent exists in Rust. |
-| Templated MCP resources | Original exposes `synapse://hosts/{host}`, `synapse://hosts/{host}/stacks`, `synapse://stacks`, `synapse://stacks/{host}/{stack}`, `synapse://stacks/{host}/{stack}/env`, `synapse://containers/{host}`, `synapse://containers/{host}/{id}`. Rust exposes tool-specific schema and help resources plus read-scoped `synapse://hosts`, `synapse://compose/projects`, `synapse://status`, and `synapse://activity`. |
-| Root SSH login gate | Original gates `sshUser=root` through elicitation unless `SYNAPSE_ALLOW_ROOT_LOGIN=true`. Rust has destructive-operation elicitation but no root-login gate. |
-| TOFU fingerprint store | Original persists fingerprints to `~/.config/synapse/known_hosts.json` and rejects changed fingerprints. Rust uses strict OpenSSH `known_hosts` with wildcard warnings — different operator behavior. |
-| `SYNAPSE_EXCLUDE_HOSTS` | Original env var to exclude hosts from fleet discovery is absent in Rust. |
-| `SYNAPSE_MCP_ALLOW_YOLO` | Original "skip all confirmation gates" mode. Rust has `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` (per-restart override, loopback-only), which is not identical. |
-| `SYNAPSE_DEBUG_ERRORS` | Original opt-in mode that returns full internal error detail. Rust always sanitizes internal tool errors. |
-| `git` in exec allowlist | Original includes `git` in `ALLOWED_READ_COMMANDS` with flag guards. Rust deliberately excludes `git`. |
+| `name`, `host` | What you call it, and its address. Both are needed |
+| `protocol` | `ssh`, unless you say `local` for this computer |
+| `sshUser`, `sshPort`, `sshKeyPath`, `sshConfigPath` | How to sign in, if it isn't in `~/.ssh/config` |
+| `dockerSocketPath` | Where Docker listens, if it isn't `/var/run/docker.sock` |
+| `scoutReadRoots` | The folders Synapse may read and copy files in |
+| `composeSearchPaths` | The folders it looks for Compose projects in. It may read those too |
+| `execAllowlist` | Extra commands that `scout exec` may run, without any arguments |
+| `tags` | Your own labels |
 
-## Configuration
+**Synapse can't read files until you say where.** On other servers it can read no folder at
+all, and on this computer only `/tmp`, until you set `scoutReadRoots` or
+`composeSearchPaths`. Don't add `/` or `/etc`: see [Keep it safe](#keep-it-safe).
 
-```bash
-SYNAPSE_MCP_HOST=127.0.0.1
-SYNAPSE_MCP_PORT=40080
-SYNAPSE_MCP_TOKEN=change-me
-```
+## What it can do
 
-Key environment variables:
+There are 2 groups. `flux` is for Docker and the computer it runs on. `scout` is for files,
+programs, logs and ZFS. A tool's name is the group and what it does, such as
+`flux_container_list` and `scout_logs_journal`.
 
-| Variable | Default | Description |
-|---|---:|---|
-| `SYNAPSE_MCP_HOST` | `127.0.0.1` | Bind host for HTTP transport. |
-| `SYNAPSE_MCP_PORT` | `40080` | Bind port for HTTP transport. |
-| `SYNAPSE_MCP_TOKEN` | unset | Static bearer token for auth. |
-| `SYNAPSE_MCP_NO_AUTH` | `false` | Disable auth for loopback development only. |
-| `SYNAPSE_NOAUTH` | `false` | Delegate auth/authz to an isolated trusted upstream gateway. |
-| `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` | `false` | Skip destructive-operation confirmation prompts (loopback only). |
-| `SYNAPSE_MCP_MAX_CONCURRENCY` | `50` | Maximum simultaneous in-flight operational requests. Excess requests receive HTTP 429 with `Retry-After`. Set to `0` to disable. Public probes, OAuth discovery, and static assets are exempt from concurrency shedding. |
-| `SYNAPSE_MCP_PUBLIC_URL` | unset | OAuth public URL; HTTPS required except loopback development. |
-| `SYNAPSE_HOSTS_CONFIG` | unset | Inline host topology. Omitted host protocols default to SSH; local execution requires `protocol: "local"`. |
+Something in **bold** asks you first. The rest of the second column works at once.
 
-See `.env.example` for the full list of variables, `docs/CONFIG.md` for
-configuration details, and `docs/SECURITY.md` for transport, path, transfer,
-container, and CI runner trust boundaries.
+| Tools | You can see | You can change |
+|---|---|---|
+| `flux_docker_*` | `info`, `df`, `images`, `networks`, `volumes` | `pull`, **`build`**, **`rmi`**, **`prune`** |
+| `flux_container_*` | `list`, `inspect`, `logs`, `stats`, `top`, `search` | `start`, `restart`, `pause`, `resume`, `pull`, **`stop`**, **`recreate`**, **`exec`** |
+| `flux_host_*` | `status`, `info`, `uptime`, `resources`, `services`, `network`, `mounts`, `ports`, `doctor` | |
+| `flux_compose_*` | `list`, `status`, `logs`, `refresh` | `up`, `build`, `pull`, **`down`**, **`restart`**, **`recreate`** |
+| `scout_*` | `nodes`, `peek`, `find`, `ps`, `df`, `delta` | **`exec`**, **`emit`**, **`beam`** |
+| `scout_zfs_*` | `pools`, `datasets`, `snapshots` | |
+| `scout_logs_*` | `syslog`, `journal`, `dmesg`, `auth` | |
 
-## Run
+A few names that don't explain themselves:
 
-```bash
-# Start MCP server (stdio transport)
-cargo run -- mcp
+- `docker rmi` deletes an image. `docker prune` cleans up what nothing uses: stopped
+  containers, leftover images, networks, volumes or the build cache.
+- `container recreate` downloads the newest image and makes the container again with it.
+- `compose refresh` looks for your Compose projects again. It changes nothing.
+- `scout peek` reads a file or lists a folder. `scout delta` compares 2 files, also on
+  different servers.
+- `scout exec` runs one command on a server, and `scout emit` runs it on several.
+- `scout beam` copies one file, up to 64 MiB, from one server to another.
 
-# Start HTTP server
-cargo run -- serve
+`flux_help` and `scout_help` explain each one. That makes 60 tools. [Every tool](https://github.com/dinglebear-ai/synapse/blob/main/docs/API.md)
+has an example of each.
 
-# CLI examples
-cargo run -- flux docker info
-cargo run -- flux container list
-cargo run -- flux compose list --host myhost
-cargo run -- scout nodes
-cargo run -- scout exec --host myhost --command hostname
-cargo run -- scout zfs pools --host myhost
-cargo run -- scout logs journal --host myhost --unit docker
-```
+### Say yes to a change
 
-MCP examples:
+Before something in bold, your AI app shows a question and waits up to 10 seconds for your
+yes. If the app can't show questions, Synapse refuses.
+
+`docker rmi` and `docker prune` also need `force: true` in the call, and so does
+`compose down` when it deletes volumes.
+
+### Commands it may run
+
+`scout exec` and `scout emit` only run these 18 commands, and only with options that read:
+`cat`, `head`, `tail`, `grep`, `rg`, `ls`, `tree`, `wc`, `uniq`, `diff`, `stat`, `file`, `du`,
+`df`, `pwd`, `hostname`, `uptime` and `whoami`. There is no shell, so `|`, `>` and `$VAR`
+don't work.
+
+`container exec` is different. It runs any command inside a container.
+
+### What to call from your AI app
+
+In 1.0.0, pass `action` and `subaction` to the 2 tools:
 
 ```json
-{"name":"flux","arguments":{"action":"docker","subaction":"info"}}
 {"name":"flux","arguments":{"action":"container","subaction":"list","state":"running"}}
-{"name":"flux","arguments":{"action":"compose","subaction":"status","host":"myhost","project":"mystack"}}
-{"name":"scout","arguments":{"action":"nodes"}}
-{"name":"scout","arguments":{"action":"exec","host":"myhost","command":"hostname"}}
-{"name":"scout","arguments":{"action":"zfs","subaction":"pools","host":"myhost"}}
-{"name":"scout","arguments":{"action":"logs","subaction":"journal","host":"myhost","unit":"docker"}}
+{"name":"scout","arguments":{"action":"logs","subaction":"journal","host":"nas","unit":"docker"}}
 ```
 
-## Architecture
+From the next release on, the tool's name says it all. The old way keeps working for apps that
+were set up with it:
+
+```json
+{"name":"flux_container_list","arguments":{"state":"running"}}
+{"name":"scout_logs_journal","arguments":{"host":"nas","unit":"docker"}}
+```
+
+Most tools that only look ask all your servers if you leave `host` out. Everything that
+changes something needs a `host`.
+
+### Coming from synapse-mcp
+
+Synapse is a new version, in Rust, of the older
+[synapse-mcp](https://github.com/dinglebear-ai/synapse-mcp). These things are different:
+
+| In synapse-mcp | Here |
+|---|---|
+| Sends Docker events and new log lines to the chat (`claude/channel`) | Not there |
+| Pages for one server, stack or container, such as `synapse://hosts/{host}` and `synapse://stacks` | Only `synapse://hosts`, `synapse://compose/projects`, `synapse://status` and `synapse://activity` |
+| Asks before it signs in as `root` | Doesn't ask |
+| Keeps its own list of server keys, and accepts a new server the first time | Uses your `~/.ssh/known_hosts`, and refuses a server that isn't in it |
+| `SYNAPSE_EXCLUDE_HOSTS` leaves servers out | Not there |
+| `SYNAPSE_MCP_ALLOW_YOLO` skips all questions | `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`, and only on your own computer |
+| `SYNAPSE_DEBUG_ERRORS` shows the full error | Not there. Look in the log |
+| `scout exec` may run `git` | It may not |
+
+## Use the command line
+
+```bash
+synapse scout nodes
+synapse flux docker info
+synapse flux container list --state running
+synapse flux container logs --container-id my-app --host nas --lines 50
+synapse flux compose list --host nas
+synapse scout logs journal --host nas --unit docker
+synapse scout zfs pools --host nas
+synapse scout exec --host nas --command hostname
+
+synapse flux --help                     # everything `flux` can do
+synapse scout --help                    # everything `scout` can do
+synapse serve                           # start the server on port 40080
+synapse mcp                             # for an app that starts Synapse itself (stdio)
+synapse watch [--url URL] [--interval N]    # say when a Synapse server goes up or down
+synapse doctor [--json]                 # check your settings
+synapse setup check                     # look only: is everything in place?
+synapse setup repair                    # create the settings folder and file
+synapse setup install                   # copy synapse into ~/.local/bin
+synapse setup plugin-hook [--no-repair]
+```
+
+**The command line doesn't ask before a change.** It shows a warning and does it.
+
+`setup repair` writes `~/.synapse/.env` from scratch and drops lines it doesn't know, such as
+`SYNAPSE_MCP_ALLOWED_HOSTS`. Copy the file first if you changed it. `setup plugin-hook` is
+left from an older plugin. It copies Synapse into `~/.local/bin`, runs the check, and repairs
+if that is needed. With `--no-repair` it copies and only looks.
+
+## Settings
+
+Synapse works without any settings on your own computer. To change something, use environment
+variables, or put them in `~/.synapse/.env`, or `/data/.env` in a container, one `NAME=value`
+per line. A variable that is already set wins over that file.
+
+The most important ones:
+
+| Setting | Default | What it is |
+|---|---|---|
+| `SYNAPSE_MCP_HOST` | `127.0.0.1` | Where it listens. `127.0.0.1` is only this computer, `0.0.0.0` is every network |
+| `SYNAPSE_MCP_PORT` | `40080` | The port it listens on |
+| `SYNAPSE_MCP_TOKEN` | empty | The password apps must send. It only lets them look |
+| `SYNAPSE_MCP_ALLOWED_HOSTS` | empty | The names or addresses other computers use to reach Synapse, separated by commas, such as `192.168.1.5,myserver`. Without it only `localhost` and the public address work |
+| `SYNAPSE_MCP_AUTH_MODE` | `bearer` | `oauth` turns on [sign-in with Google](https://github.com/dinglebear-ai/synapse/blob/main/docs/AUTH.md) |
+| `SYNAPSE_NOAUTH` | `false` | `true` lets everyone in if there is no password or sign-in. See [Who can use it](#who-can-use-it) |
+| `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` | `false` | `true` skips the questions before a change. Leave it off |
+| `SYNAPSE_CONFIG_FILE` | empty | A file with your servers, if it isn't `~/.config/synapse-mcp/config.json` |
+| `SYNAPSE_HOSTS_CONFIG` | empty | The same list of servers as JSON, without a file. It wins over the file |
+| `RUST_LOG` | `info` for the server | How much Synapse writes to its log |
+
+[All settings](https://github.com/dinglebear-ai/synapse/blob/main/docs/CONFIG.md) has the rest, and
+[`config.example.toml`](https://github.com/dinglebear-ai/synapse/blob/main/config.example.toml) shows them as a file.
+
+## Who can use it
+
+Anyone who can reach Synapse can see your servers, and may be able to change them. Decide who
+that is:
+
+| How you run it | Who gets in | What they can do |
+|---|---|---|
+| `synapse mcp` | The app that started it. It runs as you | Everything |
+| `SYNAPSE_MCP_HOST=127.0.0.1`, the default | Any program on this computer, without a password. This is so even if you set `SYNAPSE_MCP_TOKEN` | Everything |
+| `SYNAPSE_MCP_TOKEN` is set | Apps that send the header `Authorization: Bearer <token>` | Only look |
+| `SYNAPSE_MCP_AUTH_MODE=oauth` | People who sign in with an allowed Google account | What the app asked for at sign-in |
+| `SYNAPSE_NOAUTH=true`, without a password or sign-in | Everyone who can reach it. Only do this behind a proxy that asks for a password itself | Everything |
+
+There are 2 permissions. `synapse:read` is enough to look. Changes need `synapse:write`, which
+also allows looking. The password only gives `synapse:read`, so a change is refused with
+`requires scope: synapse:write`. To change things over a network, use
+[sign-in](https://github.com/dinglebear-ai/synapse/blob/main/docs/AUTH.md), or a proxy that checks who gets in.
+
+On a network, Synapse won't start without a password, sign-in or `SYNAPSE_NOAUTH=true`.
+
+`/health`, `/ready` and `/status` never need a password. They show that Synapse runs and its
+version, and nothing about your servers.
+
+## Keep it safe
+
+- Whoever can use Docker on a computer can do anything on it. So treat Synapse like a key to
+  every server it knows.
+- Check what your app is about to do before you say yes. `compose down` with its volumes, and
+  `docker prune`, can delete data for good.
+- Only let it read the folders it needs. Synapse blocks SSH keys, `.env` files and PEM files,
+  but not every secret: with `/etc` in `scoutReadRoots` and running as root, it can read
+  `/etc/shadow`.
+- Before you open Synapse to other computers, put a reverse proxy with TLS (an `https://`
+  address) in front of it. Never put a proxy in front of a Synapse that listens on
+  `127.0.0.1`: everyone who reaches the proxy gets in without a password.
+- Leave `SYNAPSE_MCP_ALLOW_DESTRUCTIVE` off. It only works on your own computer.
+
+[Security](https://github.com/dinglebear-ai/synapse/blob/main/docs/SECURITY.md) explains what Synapse checks.
+
+## Run it all the time
+
+### With Docker
+
+You need the files of this repo and Docker. The image on GitHub can't be downloaded without
+signing in yet, so build it first.
+
+1. Find the number of your `docker` group, and make a password:
+
+   ```bash
+   getent group docker | cut -d: -f3
+   openssl rand -hex 32
+   ```
+
+2. Copy `.env.example` to `.env`. Put the number in `DOCKER_GID` and the password in
+   `SYNAPSE_MCP_TOKEN`.
+3. Create the Docker network and the settings folder once. Then build and start:
+
+   ```bash
+   docker network create mcp
+   install -d -m 700 "$HOME/.synapse"
+   docker compose up -d --build
+   curl -sf http://127.0.0.1:40080/health
+   ```
+
+The container can use Docker on this computer, and it reads your `~/.ssh`, so it knows the same
+servers. Put your list of servers where the container can see it: save it as
+`~/.synapse/hosts.json` and set `SYNAPSE_CONFIG_FILE=/data/hosts.json` in `.env`. In a
+container, `local` means the container, not your computer. Docker is the exception: it shows
+the containers of your computer.
+
+It only answers this computer. To let others in, set `SYNAPSE_MCP_BIND_HOST` to this
+computer's address and add that address to `SYNAPSE_MCP_ALLOWED_HOSTS`.
+
+| Setting for Docker | Default | What it is |
+|---|---|---|
+| `DOCKER_GID` | empty | Required. The number of your `docker` group |
+| `SYNAPSE_MCP_BIND_HOST` | `127.0.0.1` | The address of this computer that it listens on |
+| `SYNAPSE_MCP_HOST_PORT` | `40080` | The port on this computer |
+| `SYNAPSE_VERSION` | `latest` | Which image to run, for `docker-compose.prod.yml` |
+| `DOCKER_NETWORK` | `mcp` | Which Docker network to use |
+| `PUID`, `PGID` | `1000` | The user and group that own `~/.synapse` |
+
+### With systemd
+
+On Linux, install Synapse in `~/.local/bin`, then save this as
+`~/.config/systemd/user/synapse.service`:
+
+```ini
+[Unit]
+Description=Synapse MCP server
+After=network.target
+
+[Service]
+ExecStart=%h/.local/bin/synapse serve
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=-%h/.synapse/.env
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now synapse.service
+journalctl --user -u synapse.service -f
+```
+
+### Go back to the version before
+
+The install script keeps the old program:
+
+```bash
+mv -f ~/.local/bin/synapse.previous ~/.local/bin/synapse
+systemctl --user restart synapse.service
+```
+
+With Docker, set `SYNAPSE_VERSION` to a fixed version instead of `latest`, and change it back if
+the new one doesn't work.
+
+### Coming from Synapse2
+
+The settings folder is now `~/.synapse`, the server is called `synapse`, and the web address
+for simple calls is `/v1/synapse`. Stop the old one first, then copy its folder:
+
+```bash
+cp -a ~/.synapse2 ~/.synapse
+```
+
+If a file in there names `.synapse2`, such as `docker-compose.env.yml`, change that too.
+
+## When something goes wrong
+
+Start with `synapse doctor`, which checks your settings, and `synapse scout nodes`, which shows
+the servers Synapse knows. `synapse setup check` always asks for `SYNAPSE_MCP_TOKEN`. You
+don't need one on your own computer.
+
+| What you see | Why | What to do |
+|---|---|---|
+| A server is missing | It isn't in `~/.ssh/config` or your list | [Add it](#add-your-servers) |
+| Errors from SSH | The server isn't reachable, or Synapse hasn't seen its key | Run `ssh <name>` by hand and accept the key |
+| `path is outside configured scout read roots` | Synapse may not read that folder | Add it to `scoutReadRoots` |
+| `symlinks not permitted` | The path, or a file it found, is a link to another place | Use the real path |
+| `the client does not support elicitation` | Your app can't show a question, so Synapse refuses the change | Use another app, or the command line |
+| `requires scope: synapse:write` | The password only lets apps look | See [Who can use it](#who-can-use-it) |
+| `Refusing to bind MCP server...` | Synapse won't open to a network without a password | Set `SYNAPSE_MCP_TOKEN`, or `SYNAPSE_MCP_HOST=127.0.0.1` for this computer only |
+| `401` from `/mcp` | The password is missing or wrong | Compare `SYNAPSE_MCP_TOKEN` with the header your app sends |
+| `Host header is not allowed` | You use a name or address that Synapse doesn't know | Add it to `SYNAPSE_MCP_ALLOWED_HOSTS` |
+| `429` | More than 50 calls at once | Wait a moment, or raise `SYNAPSE_MCP_MAX_CONCURRENCY` |
+| An answer ends early | Synapse cuts long answers at about 40,000 characters | Ask for less: fewer lines, one server, or a filter |
+| The port is in use | Something else listens on `40080` | Stop it, or set `SYNAPSE_MCP_PORT` |
+
+## How it works
 
 ```text
-FluxService   (src/flux_service/)  Docker/container/compose/host ops
-ScoutService  (src/scout_service/) SSH/exec/fs/zfs/logs ops
-      ↓ via SynapseService facade (src/app.rs)
-MCP shims     (src/mcp/tools.rs)  tool args → service → Value
-CLI shim      (src/cli.rs)        argv → service → stdout
-REST layer    (src/api.rs)        POST /v1/synapse → service → JSON
+FluxService   (src/flux_service/)   Docker, containers, Compose and the computer
+ScoutService  (src/scout_service/)  files, programs, logs, ZFS, and commands over SSH
+      |
+SynapseService (src/app.rs)         puts the two together
+      |
+MCP shim      (src/mcp/tools.rs)    JSON args -> service -> Value
+CLI shim      (src/cli.rs)          argv -> service -> stdout
+REST shim     (src/api.rs)          POST /v1/synapse -> service -> JSON
 ```
 
-## Development
+Your AI app, the command line and the web address use the same service, so they follow the
+same rules. `src/actions/operations.rs` is the list of everything Synapse can do. [Where
+things are](https://github.com/dinglebear-ai/synapse/blob/main/docs/ARCHITECTURE.md) has more.
+
+The server answers at `/mcp`, where AI apps connect. `/v1/synapse` is for scripts, and knows 14
+of the 59 actions. Open `http://127.0.0.1:40080/` in a browser for a [small web
+page](https://github.com/dinglebear-ai/synapse/blob/main/docs/WEB.md).
+
+## Work on the code
 
 ```bash
-cargo fmt --check
-cargo test
-cargo clippy -- -D warnings
-cargo build --release
-
-just dev     # serve with no auth (loopback, dev mode)
-just test    # cargo test
-just lint    # clippy
-just fmt     # cargo fmt
+just dev                # start it from the code, for this computer only
+just verify             # formatting, lint and tests
+just validate-plugin
+npm --prefix packages/synapse-rmcp run check
 ```
 
-Useful docs:
+None of these need a server to look after. [Tests](https://github.com/dinglebear-ai/synapse/blob/main/docs/TESTING.md) says more.
 
-- `docs/API.md` for full tool contracts
-- `docs/CONFIG.md` for environment and auth
-- `docs/QUICKSTART.md` for local smoke tests
-- `plugins/synapse/skills/synapse/SKILL.md` for agent usage guidance
-- `tests/parity.rs` for required parity verification against the versioned compatibility fixture
+- `Cargo.toml`, `Cargo.lock`, `packages/synapse-rmcp/package.json`,
+  `.release-please-manifest.json` and `server.json` must have the same version.
+- A GitHub release holds the program that the npm package downloads.
+- `plugins/synapse/` has no hooks. `scripts/validate-plugin-layout.sh` fails if a `hooks/`
+  folder comes back.
+- The README is copied into the npm package. After a change, copy it to
+  `packages/synapse-rmcp/README.md`.
 
-## Documentation
+## Names
 
-This README is curated for first-run orientation and high-level action discovery.
-Source-of-truth docs and code are split as follows:
+| What | Name |
+|---|---|
+| Repository | `dinglebear-ai/synapse` |
+| Command and Rust package | `synapse` |
+| npm package | `@dinglebear/synapse`, in the folder `packages/synapse-rmcp` |
+| MCP registry | `ai.dinglebear/synapse` |
+| Tools | `flux_*` and `scout_*` |
+| Settings folder | `~/.synapse`, or `/data` in containers |
+| Settings | `SYNAPSE_*`, `SYNAPSE_MCP_*`, and `SYNAPSE_RMCP_*` for the npm package |
 
-- `docs/API.md` for the curated action contract reference.
-- `docs/MCP_SCHEMA.md` for MCP schema shape and drift expectations.
-- `docs/CONFIG.md` for environment and auth policy.
-- `docs/QUICKSTART.md` for local smoke tests.
-- `docs/PLUGINS.md` and `plugins/synapse/skills/synapse/SKILL.md` for agent
-  and marketplace usage.
-- `docs/generated/openapi.json` for generated OpenAPI output.
-- `src/flux_service/`, `src/scout_service/`, and `src/mcp/` for runtime source
-  of truth.
+## Related servers
 
-## Related Servers
+More MCP servers from Dinglebear:
 
-- `runifi` - UniFi controller REST API bridge.
-- `rtailscale` - Tailscale API bridge for devices, users, and tailnet operations.
-- `unraid` / `runraid` - Unraid GraphQL bridge for NAS and server management.
-- `rapprise` - Apprise notification fan-out bridge for many delivery backends.
-- `rgotify` - Gotify push notification bridge for sends, messages, apps, and clients.
-- `rarcane` - Arcane Docker management bridge for containers and related resources.
-- `yarr` - Media-stack bridge for Sonarr, Radarr, Prowlarr, Plex, and related services.
-- `rytdl` - Media download and metadata workflow server.
-- `cortex` - Syslog and homelab log aggregation MCP server.
-- `axon` - RAG, crawl, scrape, extract, and semantic search project.
-- `labby` - Homelab control plane and Labby gateway project.
-- `lumen` - Local semantic code search MCP server.
-- `nugs` - Project/package management helper for local agent workflows.
-- `agentcast` - Agent transcript and activity publishing project.
-- `soma` - RMCP scaffold/runtime template for new provider-backed servers.
+- [labby](https://github.com/dinglebear-ai/labby): puts all your MCP servers behind one address.
+- [rapprise](https://github.com/dinglebear-ai/rapprise): sends notifications through Apprise, to Slack, email, Telegram and many more.
+- [rgotify](https://github.com/dinglebear-ai/rgotify): sends push notifications through Gotify.
+- [runifi](https://github.com/dinglebear-ai/runifi): looks after a UniFi network.
+- [rtailscale](https://github.com/dinglebear-ai/rtailscale): manages the devices, users and keys of a Tailscale network.
+- [unraid](https://github.com/dinglebear-ai/unraid): looks after an Unraid server.
+- [rarcane](https://github.com/dinglebear-ai/rarcane): manages Docker containers through Arcane.
+- [yarr](https://github.com/dinglebear-ai/yarr): works with Sonarr, Radarr, Prowlarr, Plex and other media apps.
+- [ytdl-rmcp](https://github.com/dinglebear-ai/rytdl): downloads videos and their details.
+- [cortex](https://github.com/dinglebear-ai/cortex): collects and searches the logs of your computers.
+- [axon](https://github.com/dinglebear-ai/axon): reads websites and searches what it found.
+- [lumen](https://github.com/dinglebear-ai/lumen): searches code by meaning, on your own computer.
+- [soma](https://github.com/dinglebear-ai/soma): the base for building servers like these.
+
+## More docs
+
+- [All docs](https://github.com/dinglebear-ai/synapse/blob/main/docs/README.md)
+- [Get started](https://github.com/dinglebear-ai/synapse/blob/main/docs/QUICKSTART.md), step by step.
+- [Every tool](https://github.com/dinglebear-ai/synapse/blob/main/docs/API.md), with examples.
+- [Security](https://github.com/dinglebear-ai/synapse/blob/main/docs/SECURITY.md): what Synapse checks, and what you should.
+- [The skill](https://github.com/dinglebear-ai/synapse/blob/main/plugins/synapse/skills/synapse/SKILL.md) that teaches an assistant to use it.
 
 ## License
 
-Original Dinglebear-authored portions of this project are licensed under [AGPL-3.0-only](LICENSE). Separate commercial licensing is available for organizations that need terms outside the AGPL. Third-party material remains under its original license. See [LICENSING.md](https://github.com/dinglebear-ai/synapse/blob/main/LICENSING.md).
-
-## OAuth token encryption
-
-The upgraded authentication library requires `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` in OAuth mode. Provision a 32-byte secret (for example, `openssl rand -hex 32`), store it securely in the server environment and keep it stable across restarts. Do not expose this key or regenerate it between runs. Bearer-only mode is unchanged.
-
-## Native Claude and Codex Agent Plugin packages
-
-The self-contained local packs live in `plugins/synapse/claude` and `plugins/synapse/codex`. They launch `synapse mcp` from PATH and use existing local configuration, with no embedded credentials, monitors, or hooks. Build the native binary where needed. The original plugin directory retains its configured remote HTTP transport; do not switch an existing remote installation to local stdio implicitly. Generate both native packages with `python3 scripts/generate-native-plugins.py`.
-
-### Native release architecture
-
-Release assets target Linux x86_64 and native Apple Silicon macOS arm64. The package launcher and shell installer select the matching checksummed archive; existing unsupported architectures remain unsupported. The hosted macOS job validates the binary is ARM64 and runs its version command.
-
-`SYNAPSE_MCP_YOLO` is an alias of the existing loopback-only confirmation override `SYNAPSE_MCP_ALLOW_DESTRUCTIVE`. Both default off; if explicitly configured with conflicting values, startup fails. This alias does not grant authentication scopes or change binding restrictions or any existing protected operation policy.
-
-Native macOS supports remote workflows; Linux-specific local descriptor-confined file and command paths explicitly report unsupported until a native confinement backend is implemented. No path-based fallback is used. Host health metrics relying on Linux system facilities are not advertised as portable.
+The parts written by Dinglebear are licensed under [AGPL-3.0-only](https://github.com/dinglebear-ai/synapse/blob/main/LICENSE). If your
+organization needs other terms, you can get a separate commercial license. Code from
+others keeps its own license. See
+[LICENSING.md](https://github.com/dinglebear-ai/synapse/blob/main/LICENSING.md).

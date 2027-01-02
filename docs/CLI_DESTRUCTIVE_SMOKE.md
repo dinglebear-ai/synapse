@@ -1,33 +1,27 @@
 ---
-title: "Destructive CLI Smoke Route"
+title: "Try every change by hand"
 created: 2026-06-06
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
-# Destructive CLI Smoke Route
+# Try every change by hand
 
-This route validates mutating `synapse flux` commands against disposable Docker
-resources. It is intended for local operator validation, not CI.
+This is a list of commands that tries everything in `synapse flux` that starts, stops or deletes
+something. It makes its own containers for that, and removes them after. Run it on a computer
+with Docker where nothing important runs. GitHub doesn't run it.
 
-## Safety Model
+## Before you start
 
-- Use unique names with a timestamp prefix: `synapse-cli-<epoch>`.
-- Label every created Docker resource with `synapse.test=<id>`.
-- Run all commands with `--host local` unless intentionally validating a remote
-  host.
-- Clean up by name/label at the end.
-- Do not run unscoped prune targets when unrelated resources are present.
+The command line doesn't ask before a change. So:
 
-Docker prune APIs used by Synapse are not label-scoped:
+- Use `--host local`, unless you want to try another server.
+- Give everything you make a name that starts with `synapse-cli-`, as the steps below do.
+- Be careful with `docker prune`. It doesn't know which things are yours, and cleans up the whole
+  computer: `containers` removes every stopped one, `images` those without a name, `networks` and
+  `volumes` those that nothing uses, `buildcache` the whole build cache, and `all` everything
+  at once.
 
-- `docker prune --target containers` removes all stopped containers.
-- `docker prune --target images` removes all dangling images.
-- `docker prune --target networks` removes all unused networks.
-- `docker prune --target volumes` removes all dangling volumes.
-- `docker prune --target buildcache` removes build cache globally.
-- `docker prune --target all` combines broad prune targets.
-
-Before running prune commands, check for pre-existing resources:
+See what is there already:
 
 ```bash
 docker ps -a --filter status=exited --filter status=created --filter status=dead \
@@ -37,12 +31,11 @@ docker volume ls --filter dangling=true --format '{{.Name}}'
 docker network ls --filter dangling=true --format '{{.ID}} {{.Name}}'
 ```
 
-If pre-existing resources exist, skip that prune target unless the operator has
-explicitly approved removing them.
+If you see something that isn't from this test, skip that `prune`.
 
-## Disposable Resources
+## Make something to try it on
 
-Create a temporary build context and compose stack:
+This makes a small image and a Compose project in `/tmp`:
 
 ```bash
 ID="synapse-cli-$(date +%s)"
@@ -60,7 +53,7 @@ printf 'name: %s\nservices:\n  app:\n    image: busybox:latest\n    command: ["s
 export SYNAPSE_HOSTS_CONFIG="[{\"name\":\"local\",\"host\":\"localhost\",\"protocol\":\"local\",\"dockerSocketPath\":\"/var/run/docker.sock\",\"composeSearchPaths\":[\"$ROOT\"]}]"
 ```
 
-Cleanup:
+When you are done, remove it all:
 
 ```bash
 docker rm -f "$ID-container" "$ID-prune-container" 2>/dev/null || true
@@ -70,23 +63,23 @@ docker network rm "$ID-net" 2>/dev/null || true
 rm -rf "$ROOT"
 ```
 
-## Commands To Run
+## Run the commands
 
-Docker image/build/remove:
+Images:
 
 ```bash
 synapse flux docker pull --host local --image busybox:latest
 synapse flux docker build --host local --context "$CTX" --tag "$ID-built:latest"
 ```
 
-Create the disposable container:
+A container to work with:
 
 ```bash
 docker run -d --name "$ID-container" --label synapse.test="$ID" "$ID-built:latest"
 CID="$(docker ps -q --filter "name=^/${ID}-container$")"
 ```
 
-Container lifecycle:
+Containers:
 
 ```bash
 synapse flux container exec --host local --container-id "$CID" --command sh -c 'echo synapse-ok'
@@ -100,9 +93,8 @@ CID="$(docker ps -q --filter "name=^/${ID}-container$")"
 synapse flux container exec --host local --container-id "$CID" --command sh -c 'echo synapse-recreated'
 ```
 
-`container pull` pulls the inspected container image. Use a container created
-from a registry-backed image such as `busybox:latest`, not a local-only test
-image tag:
+`container pull` downloads the newest image of a container. That only works for an image that
+comes from the internet, such as `busybox:latest`, and not for the one you just built:
 
 ```bash
 docker run -d --name "$ID-pull-container" --label synapse.test="$ID" busybox:latest sh -c 'while true; do sleep 1; done'
@@ -111,7 +103,7 @@ synapse flux container pull --host local --container-id "$PULL_CID"
 docker rm -f "$ID-pull-container"
 ```
 
-Compose stack:
+The Compose project:
 
 ```bash
 synapse flux compose refresh --host local
@@ -126,7 +118,7 @@ synapse flux compose recreate --host local --project "$ID"
 synapse flux compose down --host local --project "$ID" --force
 ```
 
-Prune and remove:
+Cleaning up:
 
 ```bash
 docker create --name "$ID-prune-container" --label synapse.test="$ID" busybox:latest true
@@ -134,19 +126,19 @@ synapse flux docker prune --host local --target containers --force
 
 synapse flux docker rmi --host local --image "$ID-built:latest" --force
 
-# Only when no unrelated dangling images are present.
+# Only if there are no other images without a name.
 printf 'FROM busybox:latest\nLABEL synapse.test=%s\n' "$ID" > "$CTX/Dockerfile"
 docker build -q -t "$ID-dangling:latest" "$CTX" >/dev/null
 printf 'FROM busybox:latest\nLABEL synapse.test=%s-replaced\n' "$ID" > "$CTX/Dockerfile"
 docker build -q -t "$ID-dangling:latest" "$CTX" >/dev/null
 synapse flux docker prune --host local --target images --force
 
-# Only when no unrelated unused networks are present.
+# Only if there are no other unused networks.
 docker network create --label synapse.test="$ID" "$ID-net"
 synapse flux docker prune --host local --target networks --force
 ```
 
-Skip these by default unless the operator explicitly approves broad cleanup:
+These clean up the whole computer. Only run them if that is fine:
 
 ```bash
 synapse flux docker prune --host local --target volumes --force
@@ -154,16 +146,5 @@ synapse flux docker prune --host local --target buildcache --force
 synapse flux docker prune --host local --target all --force
 ```
 
-## Findings From The First Route Run
-
-- `docker pull`, `docker build`, container `restart/pause/resume/stop/start/recreate`,
-  compose `refresh/list/pull/build/up/status/logs/restart/recreate/down`,
-  `docker prune --target containers`, `docker prune --target networks`, and
-  `docker rmi` passed against disposable resources.
-- `container exec --command sh -c ...` exposed a CLI parser bug: tokens after
-  `--command` must be treated as exec argv, not normal CLI flags.
-  Current status: fixed by treating every token after `--command` as container
-  argv, including tokens that look like Synapse flags.
-- `container pull` failed against a local-only built image because Docker tried
-  to pull that image name from a registry. Use a registry-backed image container
-  for that subaction.
+Everything after `--command` belongs to the command, also words that look like options of
+Synapse. So put `--command` last.

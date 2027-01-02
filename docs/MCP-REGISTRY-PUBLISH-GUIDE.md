@@ -1,53 +1,35 @@
 ---
-title: "MCP Registry Publishing Guide"
+title: "MCP registry"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
----
-title: "MCP Registry Publishing Guide"
-doc_type: "guide"
-status: "active"
-owner: "synapse"
-audience:
-  - "contributors"
-  - "agents"
-scope: "service"
-source_of_truth: false
-upstream_refs:
-  - "server.json"
-last_reviewed: "2026-06-13"
----
+# MCP registry
 
-# MCP Registry Publishing Guide
+The [MCP registry](https://modelcontextprotocol.io/registry/quickstart) is a public list of MCP
+servers. Synapse is in it as `ai.dinglebear/synapse`. The entry comes from `server.json` in the
+main folder of this repo, and points to the npm package `@dinglebear/synapse`.
 
-Synapse publishes its checked-in `server.json` to the
-[official MCP Registry](https://modelcontextprotocol.io/registry/quickstart).
-The manifest uses the `ai.dinglebear/synapse` namespace and the npm launcher
-`@dinglebear/synapse`. The launcher downloads a checksummed release binary.
+## It happens by itself
 
-## Automated publication
+After a release has published the npm package, `release.yml` sends `server.json` to the registry.
+It proves that we own `dinglebear.ai` with a key that belongs to a DNS record of that domain.
+Don't change the version in `server.json` by hand: release-please does that.
 
-1. Merge the versioned release PR after all checks pass.
-2. Release Please creates an immutable tag and draft GitHub Release.
-3. The release workflow builds Linux x86_64 and Apple Silicon macOS arm64
-   artifacts, verifies their checksums and promotes the complete draft.
-4. The npm workflow publishes the exact version and smoke-tests the launcher.
-5. Only then does the release workflow call the pinned reusable MCP Registry
-   publisher with the exact tag commit and expected version. It uses the existing
-   DNS publication credential scoped to the registry publication environment.
+If only this step failed, run it again with the commit and the tag of the release. Don't use
+`main` here, because it may have moved on:
 
-The Docker image release is built from the same tag, but it is not the npm
-package declared in the Registry manifest. Registry publication does not
-modify the checked-in manifest or substitute a different tag.
+```bash
+gh workflow run mcp-registry.yml --repo dinglebear-ai/synapse --ref main \
+  -f ref=<commit> -f expected-version=vX.Y.Z
+```
 
-## Retry Registry publication
+Then check that the GitHub release, the npm package and the registry show the same version.
 
-If only Registry publication fails after the release and npm gates succeed,
-use the `MCP Registry` workflow's manual dispatch with the verified release
-commit as `ref` and its exact release tag as `expected-version`. Do not retry
-against mutable `main`.
+## Change the entry
 
-Confirm the GitHub Release and npm package version agree, and that the Registry
-workflow published the same checked-in manifest. A successful GitHub Release or
-npm publication alone is not evidence that MCP Registry publication succeeded.
+- `description` must be the same text as in `Cargo.toml`, in the npm package and in the first
+  paragraph of the README.
+- `packages` names the npm package and the settings people need. Mark secrets with
+  `"isSecret": true`.
+- The npm package must have `"mcpName": "ai.dinglebear/synapse"`, or the registry refuses it.

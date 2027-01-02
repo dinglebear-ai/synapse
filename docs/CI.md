@@ -1,181 +1,80 @@
 ---
-title: "CI"
+title: "Checks and releases"
 created: 2026-05-22
-updated: 2026-07-30
+updated: 2027-01-02
 ---
 
----
-title: "CI"
-doc_type: "guide"
-status: "active"
-owner: "synapse"
-audience:
-  - "contributors"
-  - "agents"
-scope: "service"
-source_of_truth: false
-last_reviewed: "2026-07-18"
----
+# Checks and releases
 
-# CI
-
-CI mirrors local quality gates so failures are reproducible before pushing.
-
-## Local CI commands
+## Before you push
 
 ```bash
-just verify
-just template-check
-scripts/pre-release-check.sh
+just verify           # format, Clippy, compile, tests
+just template-check   # the rules for the code, the plugins, the tool contract, scripts
+just ci               # most of what GitHub runs, in one go
 ```
 
-`just ci` delegates to `cargo xtask ci`, which runs formatting, clippy, tests, TOML checks, pattern checks, and audit when supporting tools are installed. The audit command has no advisory exceptions; Cargo Deny also rejects every yanked crate.
+`just ci` skips a check if its program, such as `taplo` or `cargo-audit`, isn't installed.
 
-## GitHub workflows
+## What GitHub runs
 
-Three workflows cover CI, Docker publishing, and releases:
+The files are in `.github/workflows/`. Some are short, and use the shared ones in
+`dinglebear-ai/workflows`.
 
-### `.github/workflows/ci.yml`
+| File | When | What it does |
+|---|---|---|
+| `ci.yml` | Pull requests, and `main` | Format, Clippy and tests with Rust 1.99.1, the oldest version that must work. Also a build and tests on a Mac, coverage, a real SSH connection, the web page, TOML, the rules for the code, known security problems, the npm package, the Docker image |
+| `repository-contract.yml` | Pull requests, and `main` | Checks that names, versions and descriptions agree in every file |
+| `codeql.yml` | `main`, and every Wednesday | Looks for security problems |
+| `dependabot-auto-merge.yml` | Pull requests of Dependabot | Merges small updates once the checks are green |
+| `release-please.yml` | After `ci.yml` on `main` | Keeps a release pull request ready, and starts a release once it is merged |
+| `release.yml` | A version tag, such as `v1.2.3` | Builds Synapse for Linux and Mac, and publishes the npm package and the entry in the MCP registry |
+| `docker-publish.yml` | A version tag | Builds and publishes the Docker image |
+| `mcp-registry.yml` | By hand | Sends the entry to the [MCP registry](MCP-REGISTRY-PUBLISH-GUIDE.md) again |
 
-Runs on push/PR to main:
-- `rust`: format, MSRV `cargo check` and test build, `cargo clippy` with warnings denied,
-  and `cargo nextest run --profile ci`, in one job to save Rust runner time
-- `coverage`: `cargo llvm-cov` with a 65% line-coverage floor
-- `live-integration`: disposable localhost `sshd`, SSH-pool reuse, and live MCP JSON-RPC
-- `web`: `pnpm install --frozen-lockfile`, audit, lint, typecheck, tests, and build
-- `toml`: `taplo check` and `taplo fmt --check`
-- `audit`: `cargo deny check` with all yanked dependencies denied
-- `npm`: launcher tests and package contents
+Tests must cover 65% of the lines. Raise that number when it goes up, and don't lower it to get
+a pull request through.
 
-`rust`, `toml`, `audit` and `npm` call the shared workflows in
-[dinglebear-ai/workflows](https://github.com/dinglebear-ai/workflows), pinned to a commit.
+On GitHub, the tests stop at the first failure and try a failed test up to 2 more times. On your
+computer they run to the end, without a second try. The settings are in `.config/nextest.toml`.
 
-All Rust jobs use Rust 1.99.1, matching the crate MSRV and release/container
-builders. This prevents a moving `stable` toolchain from silently becoming the
-only tested compiler.
+`ci.yml` also fails when files that belong together don't change together:
 
-The coverage floor is intentionally below the current measured line coverage
-so normal refactors have a small margin while large untested regressions fail
-closed. Raise it as coverage improves; do not lower it to make a PR green.
+| If you change | Also change |
+|---|---|
+| `scripts/` | `scripts/README.md` |
+| `src/mcp/schemas.rs` | `docs/MCP_SCHEMA.md`, if `just schema-docs` changes it |
+| `Justfile` | `lefthook.yml`, and the other way around |
 
-The live-integration job is hermetic: it creates an ephemeral SSH key and
-localhost `sshd`, requires the normally optional `tests/ssh_pool.rs` fixture,
-starts the real HTTP server, and invokes `scout nodes` plus an SSH-backed
-`scout peek` through `/mcp`.
+A very large file fails too, unless it is in `scripts/blob-size-allowlist.txt`.
 
-## Dependency advisory policy
+## Make a release
 
-The former spin/RSA dependency chain is no longer present. All yanked
-dependencies and reported vulnerability advisories now fail the checks;
-there is no active waiver.
+release-please writes `CHANGELOG.md` from the titles of merged pull requests, and collects the
+changes in a pull request with the new version. Merging that does the rest:
 
-### `.github/workflows/docker-publish.yml`
+1. release-please makes the version tag and a draft release.
+2. `release.yml` builds the programs, signs off where they came from, and adds them to the draft
+   with their checksums. Once all are there, it publishes the release.
+3. It publishes the npm package and tries it.
+4. Then it sends the entry to the MCP registry.
 
-Runs on push to main + tags:
-- Build (linux/amd64)
-- Push to `ghcr.io/jmagar/<repo>:latest` on main, `:<version>` on tags
-- Trivy vulnerability scan
-- SBOM generation
-- MCP registry publish on version tags
+`docker-publish.yml` builds the image from the same tag. Never move a tag.
 
-### `.github/workflows/release.yml`
+Each release has these files, each with a `.sha256` beside it:
 
-Runs on version tags (`v*`):
-- Build release binaries for linux/amd64 and windows/amd64
-- Create GitHub Release with binary assets
-- Update `install.sh` download URLs
+| System | Program | Archive |
+|---|---|---|
+| Linux, x86_64 | `synapse-linux-x86_64` | `synapse-x86_64.tar.gz` |
+| Mac with Apple chip | `synapse-macos-arm64` | `synapse-macos-arm64.tar.gz` |
 
-## nextest configuration
-
-CI uses `cargo nextest` with a dedicated profile in `.config/nextest.toml`:
-
-```toml
-[profile.default]
-fail-fast = false
-
-[profile.ci]
-fail-fast = true
-retries = 2
-```
-
-## Release gate
-
-`scripts/pre-release-check.sh` runs:
-
-1. `cargo xtask patterns`
-2. plugin layout validation
-3. schema docs validation
-4. template feature smoke tests
-5. version sync
-6. blob-size check
-7. ASCII hygiene
-8. `just verify`
-9. `just build-plugin`
-
-Use `--mcporter` when a server is running and live MCP integration should be included.
-
-## TOML formatting
-
-All repos require `taplo` for TOML formatting:
+If a release stopped halfway, run it again for the same tag. It keeps the files that are
+already published:
 
 ```bash
-taplo format     # format
-taplo check && taplo fmt --check  # CI check
+gh workflow run release.yml --repo dinglebear-ai/synapse --ref main -f tag_name=vX.Y.Z
 ```
 
-Install: `cargo install taplo-cli` or `mise use taplo`.
-
-`taplo.toml`:
-```toml
-[formatting]
-align_entries = false
-array_trailing_comma = true
-array_auto_expand = true
-array_auto_collapse = true
-compact_arrays = true
-compact_inline_tables = false
-column_width = 100
-indent_string = "  "
-trailing_newline = true
-allowed_blank_lines = 1
-```
-
-## Blob policy
-
-Large artifacts are blocked unless allowlisted in `scripts/blob-size-allowlist.txt`. Plugin binaries are expected artifacts and are allowlisted.
-
-## Release artifact distribution
-
-Version tags (`v*`) trigger the release workflow, which builds release binaries and attaches them to the GitHub Release. The release workflow must **not** push generated binaries back to `main`. Local `just dist` / `cargo xtask dist` recipes are operator conveniences for preparing artifacts — they are not a CI write-back path.
-
-Binary naming convention: `<service>-<version>-<arch>-unknown-linux-musl.tar.gz` (e.g. `example-v0.2.0-x86_64-unknown-linux-musl.tar.gz`).
-
-## CHANGELOG.md
-
-Every repo keeps a `CHANGELOG.md` following [Keep a Changelog](https://keepachangelog.com/):
-
-```markdown
-# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
-
-## [0.1.0] — 2026-05-13
-
-### Added
-- Initial release
-- MCP server with action-based tool dispatch
-- CLI thin shim
-- Bearer token + Google OAuth authentication
-- Streamable HTTP + stdio transport
-- Thin plugin setup hook plus binary-owned setup/repair
-- Claude Code plugin with userConfig
-```
-
-Update `[Unreleased]` with every meaningful change. The release workflow promotes it to a versioned section on tag.
-
-See `docs/PATTERNS.md` §21, §24, §29, §31, §34 for release artifacts, nextest, taplo, GitHub workflow, and changelog patterns.
+To check everything on your own computer first, run `just pre-release`. It runs the checks of
+`just template-check`, compares versions and file sizes, looks for odd characters, runs
+`just verify` and builds the program for the plugin.
