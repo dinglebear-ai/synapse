@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `setup repair` changes only its own settings in `.env`. It used to drop every other line, such as `SYNAPSE_MCP_ALLOWED_HOSTS`.
+- `setup check` no longer asks for a password when only your own computer can reach Synapse.
+- `doctor` no longer fails because `synapse` isn't in PATH. It isn't needed there with npx or Docker.
+- Without Docker, sign-ins are kept in `~/.synapse`. Files that an older version left in `/data` stay in use.
+- The plugin's server monitor starts again in Claude Code. It watches the server on your own computer.
+- The help for `flux_docker_pull` no longer says that it asks first.
 - Map `scout ps sort=mem` to GNU `ps`'s `%mem` field and report command failures instead of returning empty successful results.
 - List every `flux host` subaction in the MCP tool description used by catalog discovery.
 - Preserve current Flux and Scout payload data in default Markdown responses, including directory trees and container results.

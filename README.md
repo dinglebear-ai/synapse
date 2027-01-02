@@ -352,9 +352,8 @@ synapse setup plugin-hook [--no-repair]
 
 **The command line doesn't ask before a change.** It shows a warning and does it.
 
-`setup repair` writes `~/.synapse/.env` from scratch and drops lines it doesn't know, such as
-`SYNAPSE_MCP_ALLOWED_HOSTS`. Copy the file first if you changed it. `setup plugin-hook` is
-left from an older plugin. It copies Synapse into `~/.local/bin`, runs the check, and repairs
+`setup repair` changes only its own settings in `~/.synapse/.env` and leaves your other lines
+alone. `setup plugin-hook` is left from an older plugin. It copies Synapse into `~/.local/bin`, runs the check, and repairs
 if that is needed. With `--no-repair` it copies and only looks.
 
 ## Settings
@@ -515,8 +514,7 @@ If a file in there names `.synapse2`, such as `docker-compose.env.yml`, change t
 ## When something goes wrong
 
 Start with `synapse doctor`, which checks your settings, and `synapse scout nodes`, which shows
-the servers Synapse knows. `synapse setup check` always asks for `SYNAPSE_MCP_TOKEN`. You
-don't need one on your own computer.
+the servers Synapse knows.
 
 | What you see | Why | What to do |
 |---|---|---|

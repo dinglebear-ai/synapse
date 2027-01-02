@@ -164,14 +164,14 @@ fn setup_repair_creates_env_file() {
 #[test]
 fn dotenv_values_quote_special_characters_and_escape_quotes() {
     assert_eq!(
-        super::dotenv_assignment("SYNAPSE_MCP_TOKEN", "secret # \"quoted\"").unwrap(),
+        super::env_file::dotenv_assignment("SYNAPSE_MCP_TOKEN", "secret # \"quoted\"").unwrap(),
         "SYNAPSE_MCP_TOKEN=\"secret # \\\"quoted\\\"\""
     );
 }
 
 #[test]
 fn dotenv_values_reject_newlines() {
-    let error = super::dotenv_assignment("SYNAPSE_MCP_TOKEN", "line\nbreak").unwrap_err();
+    let error = super::env_file::dotenv_assignment("SYNAPSE_MCP_TOKEN", "line\nbreak").unwrap_err();
     assert!(error.to_string().contains("newlines"));
 }
 
@@ -212,4 +212,36 @@ fn setup_repair_preserves_existing_oauth_key_and_reports_missing_key() {
             .iter()
             .any(|failure| failure.code == "missing_oauth_encryption_key")
     );
+}
+
+#[test]
+fn setup_repair_keeps_lines_it_does_not_manage() {
+    let dir = tempfile::tempdir().unwrap();
+    let env_path = dir.path().join(".env");
+    std::fs::write(
+        &env_path,
+        "# my notes\nSYNAPSE_MCP_ALLOWED_HOSTS=nas\nSYNAPSE_MCP_PORT=1\n",
+    )
+    .unwrap();
+
+    with_plugin_data(dir.path(), || super::setup_repair(&valid_config()).unwrap());
+
+    assert_eq!(
+        std::fs::read_to_string(&env_path).unwrap(),
+        "# my notes\nSYNAPSE_MCP_ALLOWED_HOSTS=nas\nSYNAPSE_MCP_PORT=40080\n\
+         SYNAPSE_MCP_HOST=127.0.0.1\nSYNAPSE_MCP_NO_AUTH=true\n"
+    );
+}
+
+#[test]
+fn setup_check_asks_for_a_password_only_on_a_network() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = valid_config();
+    config.mcp.no_auth = false;
+    let report = with_plugin_data(dir.path(), || super::setup_check(&config, true));
+    assert!(report.blocking_failures.is_empty());
+
+    config.mcp.host = "0.0.0.0".into();
+    let report = with_plugin_data(dir.path(), || super::setup_check(&config, true));
+    assert_eq!(report.blocking_failures[0].code, "invalid_auth_policy");
 }

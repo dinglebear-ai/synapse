@@ -470,3 +470,14 @@ fn confirmation_alias_is_opt_in_and_conflicts_fail() {
     assert!(flags.resolve(false).unwrap());
     assert!(flags.record("SYNAPSE_MCP_YOLO", "maybe").is_err());
 }
+
+#[test]
+fn sign_ins_go_to_the_data_folder_unless_older_files_exist() {
+    let older = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    assert_eq!(auth_dir(older.path(), Some(data.path())), data.path());
+    assert_eq!(auth_dir(older.path(), None), older.path());
+
+    std::fs::write(older.path().join("auth.db"), "").unwrap();
+    assert_eq!(auth_dir(older.path(), Some(data.path())), older.path());
+}

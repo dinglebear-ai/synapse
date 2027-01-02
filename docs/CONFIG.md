@@ -79,8 +79,8 @@ and explains every field. Check the result with `synapse scout nodes`.
 | `SYNAPSE_MCP_GOOGLE_CLIENT_SECRET` | `google_client_secret` | empty |
 | `SYNAPSE_MCP_AUTH_ADMIN_EMAIL` | `admin_email` | empty |
 | `SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY` | `token_encryption_key` | empty. Sign-in doesn't start without it |
-| `SYNAPSE_MCP_AUTH_SQLITE_PATH` | `sqlite_path` | `/data/auth.db`, also outside a container |
-| `SYNAPSE_MCP_AUTH_KEY_PATH` | `key_path` | `/data/auth-jwt.pem`, also outside a container |
+| `SYNAPSE_MCP_AUTH_SQLITE_PATH` | `sqlite_path` | `auth.db` in the settings folder. Files that an older version left in `/data` stay in use |
+| `SYNAPSE_MCP_AUTH_KEY_PATH` | `key_path` | `auth-jwt.pem` in the settings folder |
 | `SYNAPSE_MCP_AUTH_DISABLE_STATIC_TOKEN_WITH_OAUTH` | `disable_static_token_with_oauth` | `true`: the password stops working once sign-in is on |
 | `SYNAPSE_MCP_AUTH_ALLOWED_REDIRECT_URIS` | `allowed_client_redirect_uris` | empty. More return addresses for apps |
 | `SYNAPSE_MCP_AUTH_ACCESS_TOKEN_TTL_SECS` | `access_token_ttl_secs` | `3600`, one hour |

@@ -6,13 +6,15 @@
 //! filesystem and network only for diagnostics and setup purposes.
 
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::{
     config::{AuthMode, Config, default_data_dir},
     server::resolve_auth_policy_kind,
 };
 use anyhow::{Result, bail};
+
+mod env_file;
 
 // ── public surface ────────────────────────────────────────────────────────────
 
@@ -188,9 +190,6 @@ fn setup_check(config: &Config, no_repair: bool) -> SetupReport {
 }
 
 fn setup_repair(config: &Config) -> Result<SetupReport> {
-    // L8: Two concurrent `setup repair` invocations can clobber each other's
-    // .env.tmp → .env rename. For a plugin hook triggered by a single Claude
-    // session this is benign, but a proper fix would use flock(2) on the data dir.
     let data_dir = setup_data_dir()?;
     std::fs::create_dir_all(&data_dir)?;
     let mut config = config.clone();
@@ -204,7 +203,7 @@ fn setup_repair(config: &Config) -> Result<SetupReport> {
         config.mcp.auth.token_encryption_key =
             crate::config::persisted_token_encryption_key(&data_dir.join(".env"))?;
     }
-    write_env(&data_dir, &config)?;
+    env_file::save(&data_dir, &env_settings(&config))?;
 
     // Re-run check after repair; `appdata_missing` is now resolved since
     // `create_dir_all` succeeded above.
@@ -272,11 +271,6 @@ fn check_auth(config: &Config, report: &mut SetupReport) {
             "missing_oauth_admin_email",
             "SYNAPSE_MCP_AUTH_ADMIN_EMAIL is required for OAuth mode",
         );
-    } else if config.mcp.api_token.as_deref().unwrap_or("").is_empty() {
-        report.blocking_failures.push(SetupFailure {
-            code: "missing_mcp_token",
-            message: "SYNAPSE_MCP_TOKEN is required unless no_auth or OAuth mode is enabled".into(),
-        });
     }
 }
 
@@ -293,7 +287,7 @@ fn setup_data_dir() -> anyhow::Result<PathBuf> {
     // L11: setup_data_dir uses CLAUDE_PLUGIN_DATA/SYNAPSE_HOME while Config::load
     // searches ~/.synapse/config.toml first. In the plugin context CLAUDE_PLUGIN_DATA
     // and the config search path should coincide, but they can diverge in non-standard
-    // deployments. TEMPLATE: align these when adapting the template.
+    // deployments.
     if let Some(val) =
         std::env::var_os("CLAUDE_PLUGIN_DATA").or_else(|| std::env::var_os("SYNAPSE_HOME"))
     {
@@ -302,89 +296,39 @@ fn setup_data_dir() -> anyhow::Result<PathBuf> {
     default_data_dir()
 }
 
-fn write_env(data_dir: &Path, config: &Config) -> Result<()> {
-    let mut lines = vec![
-        dotenv_assignment("SYNAPSE_MCP_HOST", &config.mcp.host)?,
-        dotenv_assignment("SYNAPSE_MCP_PORT", &config.mcp.port.to_string())?,
-        dotenv_assignment("SYNAPSE_MCP_NO_AUTH", &config.mcp.no_auth.to_string())?,
+/// The settings that setup manages. Anything else in `.env` stays as it is.
+fn env_settings(config: &Config) -> Vec<(String, String)> {
+    let mcp = &config.mcp;
+    let mut settings = vec![
+        ("SYNAPSE_MCP_HOST".to_owned(), mcp.host.clone()),
+        ("SYNAPSE_MCP_PORT".to_owned(), mcp.port.to_string()),
+        ("SYNAPSE_MCP_NO_AUTH".to_owned(), mcp.no_auth.to_string()),
     ];
-
-    if let Some(token) = config.mcp.api_token.as_deref().filter(|v| !v.is_empty()) {
-        lines.push(dotenv_assignment("SYNAPSE_MCP_TOKEN", token)?);
-    }
-    if let Some(v) = config
-        .mcp
-        .auth
-        .token_encryption_key
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    {
-        lines.push(dotenv_assignment("SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY", v)?);
-    }
-    if config.mcp.auth.mode == AuthMode::OAuth {
-        lines.push("SYNAPSE_MCP_AUTH_MODE=oauth".into());
-        if let Some(v) = &config.mcp.auth.public_url {
-            lines.push(dotenv_assignment("SYNAPSE_MCP_PUBLIC_URL", v)?);
+    let mut add = |key: &str, value: Option<&str>| {
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            settings.push((key.to_owned(), value.to_owned()));
         }
-        if let Some(v) = &config.mcp.auth.google_client_id {
-            lines.push(dotenv_assignment("SYNAPSE_MCP_GOOGLE_CLIENT_ID", v)?);
-        }
-        if let Some(v) = &config.mcp.auth.google_client_secret {
-            lines.push(dotenv_assignment("SYNAPSE_MCP_GOOGLE_CLIENT_SECRET", v)?);
-        }
-        if !config.mcp.auth.admin_email.is_empty() {
-            lines.push(dotenv_assignment(
-                "SYNAPSE_MCP_AUTH_ADMIN_EMAIL",
-                &config.mcp.auth.admin_email,
-            )?);
-        }
+    };
+
+    add("SYNAPSE_MCP_TOKEN", mcp.api_token.as_deref());
+    add(
+        "SYNAPSE_MCP_TOKEN_ENCRYPTION_KEY",
+        mcp.auth.token_encryption_key.as_deref(),
+    );
+    if mcp.auth.mode == AuthMode::OAuth {
+        add("SYNAPSE_MCP_AUTH_MODE", Some("oauth"));
+        add("SYNAPSE_MCP_PUBLIC_URL", mcp.auth.public_url.as_deref());
+        add(
+            "SYNAPSE_MCP_GOOGLE_CLIENT_ID",
+            mcp.auth.google_client_id.as_deref(),
+        );
+        add(
+            "SYNAPSE_MCP_GOOGLE_CLIENT_SECRET",
+            mcp.auth.google_client_secret.as_deref(),
+        );
+        add("SYNAPSE_MCP_AUTH_ADMIN_EMAIL", Some(&mcp.auth.admin_email));
     }
-
-    let env_path = data_dir.join(".env");
-    let temp_path = data_dir.join(".env.tmp");
-    #[cfg(unix)]
-    {
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-
-        // mode(0o600) sets permissions atomically at creation — no second chmod needed.
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .mode(0o600)
-            .open(&temp_path)?;
-        writeln!(file, "{}", lines.join("\n"))?;
-        file.sync_all()?;
-    }
-    #[cfg(not(unix))]
-    std::fs::write(&temp_path, format!("{}\n", lines.join("\n")))?;
-    std::fs::rename(&temp_path, &env_path).inspect_err(|_| {
-        // Best-effort cleanup: remove the temp file if rename fails to avoid leaking
-        // a partially-written file containing secrets.
-        let _ = std::fs::remove_file(&temp_path);
-    })?;
-    Ok(())
-}
-
-fn dotenv_assignment(key: &'static str, value: &str) -> Result<String> {
-    Ok(format!("{key}={}", dotenv_value(value)?))
-}
-
-fn dotenv_value(value: &str) -> Result<String> {
-    if value.chars().any(|c| matches!(c, '\n' | '\r' | '\0')) {
-        bail!("dotenv values cannot contain newlines or NUL bytes");
-    }
-
-    if value.chars().all(|c| {
-        c.is_ascii_alphanumeric()
-            || matches!(c, '_' | '-' | '.' | '/' | ':' | '@' | '%' | '+' | '=' | ',')
-    }) {
-        return Ok(value.to_string());
-    }
-
-    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
-    Ok(format!("\"{escaped}\""))
+    settings
 }
 
 #[cfg(test)]

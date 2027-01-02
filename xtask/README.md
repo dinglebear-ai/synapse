@@ -8,7 +8,7 @@ Small programs that help with this repo. Run them from any folder with
 | `ci` | Runs the checks: format, Clippy, tests, TOML, rules, test files, known security problems. Stops at the first failure |
 | `patterns` | Checks the [rules for the code](../docs/PATTERNS.md). `--strict` fails on warnings, `--json` is for other programs |
 | `check-test-siblings` | Checks that each file with tests has them in a file of its own, such as `app_tests.rs` |
-| `check-env` | Still looks for the settings of the base this repo was made from, so it says nothing about Synapse. Use `synapse doctor` instead |
+| `check-env` | Lists which of Synapse's main environment variables are set. `synapse doctor` checks them properly |
 | `symlink-docs` | Makes `AGENTS.md` and `GEMINI.md` links next to each `CLAUDE.md` |
 | `dist` | Builds Synapse for use, and copies it to `bin/` |
 

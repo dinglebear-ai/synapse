@@ -103,9 +103,7 @@ pub fn resolve_auth_policy_kind(config: &Config) -> Result<AuthPolicyKind> {
              2. Set a bearer token:  SYNAPSE_MCP_TOKEN=$(openssl rand -hex 32)\n\
              3. Enable OAuth:        SYNAPSE_MCP_AUTH_MODE=oauth (+ OAuth credentials)\n\
              4. Local no-auth dev:   SYNAPSE_MCP_HOST=127.0.0.1 SYNAPSE_MCP_NO_AUTH=true\n\
-             5. Upstream gateway:    SYNAPSE_NOAUTH=true  (only if it enforces auth/authz)\n\
-             \n\
-             TEMPLATE: Replace SYNAPSE_ prefix with your service's prefix throughout.",
+             5. Upstream gateway:    SYNAPSE_NOAUTH=true  (only if it enforces auth/authz)",
             config.mcp.host
         );
     }

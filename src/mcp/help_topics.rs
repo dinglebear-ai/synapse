@@ -36,7 +36,7 @@ List Docker volumes on one or all configured hosts.
 - `host` (optional): target host name.";
 
 pub(super) const DOCKER_PULL: &str = "\
-Pull a Docker image on a specific host. **Requires confirmation.**
+Pull a Docker image on a specific host.
 
 **Parameters**
 - `host` (required): target host name.

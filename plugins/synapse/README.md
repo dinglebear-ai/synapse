@@ -33,8 +33,8 @@ session starts, except the monitor below.
 ## Messages about the server
 
 In Claude Code, the plugin can tell Claude when the server goes down or comes back. This needs
-`synapse` on your computer. Newer versions of Claude Code refuse to start it, and you can ignore
-the error: the tools work without it. To watch the server yourself:
+`synapse` on your computer. It watches the server on the same computer. To watch one somewhere
+else, or from a terminal:
 
 ```bash
 synapse watch --url http://localhost:40080 --interval 15
