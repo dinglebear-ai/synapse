@@ -1,6 +1,6 @@
 {
   "name": "@dinglebear/synapse",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "AGPL-3.0-only",
   "description": "Lets your AI app look after your servers: Docker, Compose, SSH, logs, ZFS and files.",
   "homepage": "https://github.com/dinglebear-ai/synapse#readme",

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                Format: ## [X.Y.Z] — YYYY-MM-DD
                Use Added / Changed / Deprecated / Removed / Fixed / Security headers. -->
 
+## [1.2.1](https://github.com/dinglebear-ai/synapse/compare/v1.2.0...v1.2.1) (2027-01-02)
+
+
+### Fixed
+
+* list processes on Macs, and every container on busy servers ([#130](https://github.com/dinglebear-ai/synapse/issues/130)) ([a5a8fbb](https://github.com/dinglebear-ai/synapse/commit/a5a8fbbc80a8ac347363b1c14e3112f834221147))
+
 ## [1.2.0](https://github.com/dinglebear-ai/synapse/compare/v1.1.2...v1.2.0) (2027-01-02)
 
 
