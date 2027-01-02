@@ -1,3 +1,5 @@
+![Synapse](https://raw.githubusercontent.com/dinglebear-ai/synapse/main/assets/brand/banner.png)
+
 # synapse-rmcp
 
 Host, Docker, Compose, SSH, logs, ZFS, and file operations over MCP and CLI.
