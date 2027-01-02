@@ -43,7 +43,7 @@ Runs on push/PR to main:
 - `coverage`: `cargo llvm-cov` with a 65% line-coverage floor
 - `live-integration`: disposable localhost `sshd`, SSH-pool reuse, and live MCP JSON-RPC
 - `web`: `pnpm install --frozen-lockfile`, audit, lint, typecheck, tests, and build
-- `toml`: `taplo check`
+- `toml`: `taplo check` and `taplo fmt --check`
 - `audit`: `cargo deny check` with all yanked dependencies denied
 - `npm`: launcher tests and package contents
 
@@ -120,7 +120,7 @@ All repos require `taplo` for TOML formatting:
 
 ```bash
 taplo format     # format
-taplo check      # CI check
+taplo check && taplo fmt --check  # CI check
 ```
 
 Install: `cargo install taplo-cli` or `mise use taplo`.

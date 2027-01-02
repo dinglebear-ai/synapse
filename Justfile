@@ -90,7 +90,7 @@ fmt-toml:
 
 # Check TOML format without modifying files (used in CI + lefthook)
 check-toml:
-    taplo check
+    taplo check && taplo fmt --check
 
 # Run license, vulnerability, and source checks (requires cargo-deny: cargo install cargo-deny)
 deny:
