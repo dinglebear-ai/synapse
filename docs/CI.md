@@ -29,7 +29,7 @@ The files are in `.github/workflows/`. Some are short, and use the shared ones i
 | `dependabot-auto-merge.yml` | Pull requests of Dependabot | Merges small updates once the checks are green |
 | `release-please.yml` | After `ci.yml` on `main` | Keeps a release pull request ready, and starts a release once it is merged |
 | `release.yml` | A version tag, such as `v1.2.3` | Builds Synapse for Linux and Mac, and publishes the npm package and the entry in the MCP registry |
-| `docker-publish.yml` | A version tag | Builds and publishes the Docker image |
+| `docker-publish.yml` | A version tag, or by hand for an existing one | Builds and publishes the Docker image |
 | `mcp-registry.yml` | By hand | Sends the entry to the [MCP registry](MCP-REGISTRY-PUBLISH-GUIDE.md) again |
 
 Tests must cover 65% of the lines. Raise that number when it goes up, and don't lower it to get
@@ -77,6 +77,13 @@ already published:
 
 ```bash
 gh workflow run release.yml --repo dinglebear-ai/synapse --ref main -f tag_name=vX.Y.Z
+```
+
+If only the Docker image is missing, build it for the same tag. Use the newest version, because this
+also moves the name `latest`:
+
+```bash
+gh workflow run docker-publish.yml --repo dinglebear-ai/synapse --ref main -f tag_name=vX.Y.Z
 ```
 
 To check everything on your own computer first, run `just pre-release`. It runs the checks of
