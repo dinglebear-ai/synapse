@@ -326,6 +326,14 @@ missing; a direct invocation surfaces that as a monitor error instead.
 - Read operations may fan out when `host` is omitted; destructive operations
   require explicit targets and confirmation.
 
+## Before changing what people see
+
+1. Read [PRODUCT.md](PRODUCT.md): who it is for, the words to use and what must hold.
+2. Read [DESIGN.md](DESIGN.md): how the web page looks today, and what comes from Aurora. The colors, logos and rules come from [Aurora](https://github.com/dinglebear-ai/aurora).
+3. Use the [Impeccable](https://impeccable.style) design skill if you have it. Some Labby servers offer it as `skill://labby/impeccable/SKILL.md`. Without it, `npx -y impeccable context` prints what the two files say.
+
+Keep `PRODUCT.md` to facts about the product. Colors, type and parts go in `DESIGN.md`.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
 ## Beads Issue Tracker
 
