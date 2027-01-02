@@ -3,7 +3,7 @@
   "name": "ai.dinglebear/synapse",
   "title": "Synapse RMCP",
   "description": "Lets your AI app look after your servers: Docker, Compose, SSH, logs, ZFS and files.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "websiteUrl": "https://github.com/dinglebear-ai/synapse",
   "repository": {
     "url": "https://github.com/dinglebear-ai/synapse",
@@ -31,7 +31,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@dinglebear/synapse",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "runtimeHint": "npx",
       "packageArguments": [
         {
@@ -73,7 +73,7 @@
           "format": "string",
           "isRequired": false,
           "isSecret": false,
-          "placeholder": "v1.0.0"
+          "placeholder": "v1.1.0"
         },
         {
           "name": "SYNAPSE_RMCP_REPO",
@@ -111,11 +111,11 @@
       "namespace": "ai.dinglebear",
       "dnsDomain": "dinglebear.ai",
       "distribution": {
-        "npm": "@dinglebear/synapse@1.0.0",
+        "npm": "@dinglebear/synapse@1.1.0",
         "nodePackage": "@dinglebear/synapse"
       },
       "buildInfo": {
-        "version": "1.0.0",
+        "version": "1.1.0",
         "repository": "https://github.com/dinglebear-ai/synapse"
       }
     }

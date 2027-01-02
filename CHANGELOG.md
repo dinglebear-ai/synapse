@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
                Format: ## [X.Y.Z] — YYYY-MM-DD
                Use Added / Changed / Deprecated / Removed / Fixed / Security headers. -->
 
+## [1.1.0](https://github.com/dinglebear-ai/synapse/compare/v1.0.0...v1.1.0) (2027-01-02)
+
+
+### Added
+
+* add a logo, tool icons and store pictures ([#114](https://github.com/dinglebear-ai/synapse/issues/114)) ([907b49f](https://github.com/dinglebear-ai/synapse/commit/907b49f3f1b95dabf574a50ea5050931398d14f9))
+* refresh Synapse runtime, native plugins and Apple Silicon releases ([#110](https://github.com/dinglebear-ai/synapse/issues/110)) ([5cf5a39](https://github.com/dinglebear-ai/synapse/commit/5cf5a39b81c8359861d1de9d1742274149482b92))
+* **release:** publish canonical MCP Registry metadata ([#94](https://github.com/dinglebear-ai/synapse/issues/94)) ([bfb54bb](https://github.com/dinglebear-ai/synapse/commit/bfb54bbc395e672a9a6509b96a160b4b706023a9))
+
+
+### Fixed
+
+* **ci:** preserve existing Kache config ([#93](https://github.com/dinglebear-ai/synapse/issues/93)) ([73c5314](https://github.com/dinglebear-ai/synapse/commit/73c53142138cb503162c002f7a4a54d452be9f57))
+* **compose:** add LAN-only MCP binding ([#95](https://github.com/dinglebear-ai/synapse/issues/95)) ([dffce8a](https://github.com/dinglebear-ai/synapse/commit/dffce8a564e1af9b8885db85047c4de87024ee07))
+* keep your settings in setup repair, and ask for less in setup check ([#119](https://github.com/dinglebear-ai/synapse/issues/119)) ([2859d32](https://github.com/dinglebear-ai/synapse/commit/2859d3224368e110066402d98cd35072e7623aa1))
+* **release:** update inherited Cargo workspace versions without rewriting package fields ([#113](https://github.com/dinglebear-ai/synapse/issues/113)) ([e8b55eb](https://github.com/dinglebear-ai/synapse/commit/e8b55eb8b048efeb5fa943bb763b595da340ac3c))
+* repair scout memory sort discovery ([#101](https://github.com/dinglebear-ai/synapse/issues/101)) ([e31fb0e](https://github.com/dinglebear-ai/synapse/commit/e31fb0e27c95f4b788ff94f5fdfe90f8ff069815))
+
 ## [Unreleased]
 
 ### Added
