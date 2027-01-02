@@ -710,6 +710,13 @@ fn apply_grep_filters_matching_lines() {
 }
 
 #[test]
+fn apply_grep_keeps_the_line_that_says_the_log_was_cut() {
+    let text = "[truncated]\nline2 bar\nline3 foo".to_owned();
+    let result = super::apply_grep(text, Some("foo"));
+    assert_eq!(result, "[truncated]\nline3 foo");
+}
+
+#[test]
 fn apply_grep_empty_pattern_returns_all() {
     let text = "line1\nline2".to_owned();
     let result = super::apply_grep(text.clone(), Some(""));

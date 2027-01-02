@@ -457,13 +457,17 @@ async fn run_tail_with_fallback(
     Ok(out.stdout)
 }
 
-/// Apply an optional grep filter locally (injection-safe).
+/// A line of its own that says some lines were left out for their size.
+const TRUNCATED_LINE: &str = "[truncated]";
+
+/// Apply an optional grep filter locally (injection-safe). The line that says
+/// the log was cut stays, or a cut answer would look complete.
 fn apply_grep(text: String, grep: Option<&str>) -> String {
     match grep {
         None | Some("") => text,
         Some(pattern) => text
             .lines()
-            .filter(|line| line.contains(pattern))
+            .filter(|line| line.contains(pattern) || *line == TRUNCATED_LINE)
             .collect::<Vec<_>>()
             .join("\n"),
     }
