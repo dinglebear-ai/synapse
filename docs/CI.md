@@ -38,15 +38,17 @@ Three workflows cover CI, Docker publishing, and releases:
 ### `.github/workflows/ci.yml`
 
 Runs on push/PR to main:
-- `fmt`: `cargo fmt -- --check`
-- `clippy`: `cargo clippy -- -D warnings`
-- `test`: `cargo nextest run --profile ci`
+- `rust`: format, MSRV `cargo check` and test build, `cargo clippy` with warnings denied,
+  and `cargo nextest run --profile ci`, in one job to save Rust runner time
 - `coverage`: `cargo llvm-cov` with a 65% line-coverage floor
 - `live-integration`: disposable localhost `sshd`, SSH-pool reuse, and live MCP JSON-RPC
 - `web`: `pnpm install --frozen-lockfile`, audit, lint, typecheck, tests, and build
 - `toml`: `taplo check`
-- `deny`: `cargo deny check` with all yanked dependencies denied
-- `gitleaks`: secret scanning
+- `audit`: `cargo deny check` with all yanked dependencies denied
+- `npm`: launcher tests and package contents
+
+`rust`, `toml`, `audit` and `npm` call the shared workflows in
+[dinglebear-ai/workflows](https://github.com/dinglebear-ai/workflows), pinned to a commit.
 
 All Rust jobs use Rust 1.99.1, matching the crate MSRV and release/container
 builders. This prevents a moving `stable` toolchain from silently becoming the
