@@ -321,10 +321,13 @@ impl ServerHandler for SynapseRmcpServer {
                 .enable_prompts()
                 .build(),
         )
-        .with_server_info(Implementation::new(
-            self.state.config.server_name.clone(),
-            env!("CARGO_PKG_VERSION"),
-        ))
+        .with_server_info(
+            Implementation::new(
+                self.state.config.server_name.clone(),
+                env!("CARGO_PKG_VERSION"),
+            )
+            .with_icons(super::icons::server_icons()),
+        )
     }
 }
 
@@ -339,6 +342,7 @@ fn rmcp_tool_definitions() -> Vec<Tool> {
                 Some(Cow::Owned(op.description.clone())),
                 Arc::new(op.schema.clone()),
             )
+            .with_icons(super::icons::tool_icons(&op.name))
             .with_annotations(
                 rmcp::model::ToolAnnotations::new()
                     .read_only(op.read_only())
