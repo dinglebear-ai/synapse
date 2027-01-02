@@ -30,7 +30,7 @@ use crate::server::{AppState, AuthPolicy};
 use super::{
     atomic, prompts, resources,
     response::{
-        render_mcp_tool_output, tool_error_result, tool_result_from_text,
+        render_mcp_tool_output, tool_error_result, tool_result_from_text, typed_tool_result,
         validate_response_format_arg,
     },
     tools::execute_tool,
@@ -48,6 +48,43 @@ pub struct SynapseRmcpServer {
 
 pub fn rmcp_server(state: AppState) -> SynapseRmcpServer {
     SynapseRmcpServer { state }
+}
+
+const SERVER_TITLE: &str = "Synapse";
+const SERVER_DESCRIPTION: &str =
+    "Inspect and manage configured hosts, Docker, Compose, logs, ZFS and files over MCP and CLI.";
+
+const SERVER_INSTRUCTIONS: &str = concat!(
+    "Start with scout_nodes to discover configured hosts; use the exact host name ",
+    "for targeted operations rather than guessing. Use flux_* tools for Docker, ",
+    "Compose and container operations, and scout_* tools for host inspection, ",
+    "filesystem, logs and ZFS. Each tool has its own schema; omit action and subaction. ",
+    "Use flux_help or scout_help, or read synapse://hosts and synapse://compose/projects, ",
+    "when more context is needed. Prefer read-only inspection before a change. ",
+    "Obtain explicit authorization for write operations and follow destructive-operation ",
+    "confirmation prompts. Do not retry denied operations through another route. ",
+    "Mounted HTTP static bearer tokens are read-only; writes need synapse:write ",
+    "OAuth authorization. Stdio uses local operator trust; an isolated trusted ",
+    "gateway enforces its own permissions. Tool access alone is not authorization. ",
+    "Use configured file roots and allowlisted commands; no arbitrary shell access. ",
+    "Linux-specific local operations may be unavailable on macOS. ",
+    "Keep credentials out of tool arguments.",
+);
+
+fn server_config(server_name: &str) -> ServerConfig {
+    ServerConfig::new(
+        ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .enable_prompts()
+            .build(),
+    )
+    .with_server_info(
+        Implementation::new(server_name, env!("CARGO_PKG_VERSION"))
+            .with_title(SERVER_TITLE)
+            .with_description(SERVER_DESCRIPTION),
+    )
+    .with_instructions(SERVER_INSTRUCTIONS)
 }
 
 impl ServerHandler for SynapseRmcpServer {
@@ -73,6 +110,7 @@ impl ServerHandler for SynapseRmcpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         let tool_name = request.name.to_string();
+        let activity_tool_name = tool_name.clone();
         let mut arguments = request
             .arguments
             .map(Value::Object)
@@ -199,7 +237,14 @@ impl ServerHandler for SynapseRmcpServer {
                             ));
                         }
                     };
-                    let result = tool_result_from_text(text);
+                    let result = if atomic::catalog()
+                        .iter()
+                        .any(|op| op.name == activity_tool_name)
+                    {
+                        typed_tool_result(text, result)
+                    } else {
+                        tool_result_from_text(text)
+                    };
                     self.state
                         .activity
                         .record("mcp", &activity_action, result.is_ok(), None);
@@ -314,17 +359,7 @@ impl ServerHandler for SynapseRmcpServer {
     // ── server info ───────────────────────────────────────────────────────────
 
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(
-            ServerCapabilities::builder()
-                .enable_tools()
-                .enable_resources()
-                .enable_prompts()
-                .build(),
-        )
-        .with_server_info(Implementation::new(
-            self.state.config.server_name.clone(),
-            env!("CARGO_PKG_VERSION"),
-        ))
+        server_config(&self.state.config.server_name)
     }
 }
 
@@ -334,7 +369,7 @@ fn rmcp_tool_definitions() -> Vec<Tool> {
     atomic::catalog()
         .iter()
         .map(|op| {
-            Tool::new_with_raw(
+            let mut tool = Tool::new_with_raw(
                 Cow::Owned(op.name.clone()),
                 Some(Cow::Owned(op.description.clone())),
                 Arc::new(op.schema.clone()),
@@ -345,7 +380,9 @@ fn rmcp_tool_definitions() -> Vec<Tool> {
                     .destructive(op.spec.destructive)
                     .idempotent(false)
                     .open_world(true),
-            )
+            );
+            tool.output_schema = Some(Arc::new(super::output::schema(&op.name)));
+            tool
         })
         .collect()
 }

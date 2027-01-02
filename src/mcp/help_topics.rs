@@ -36,7 +36,7 @@ List Docker volumes on one or all configured hosts.
 - `host` (optional): target host name.";
 
 pub(super) const DOCKER_PULL: &str = "\
-Pull a Docker image on a specific host. **Requires confirmation.**
+Pull a Docker image on a specific host. **Write operation — requires operator authorization.**
 
 **Parameters**
 - `host` (required): target host name.
@@ -318,7 +318,7 @@ pub(super) const COMPOSE_REFRESH: &str = "\
 Invalidate the compose project discovery cache for a host.
 
 **Parameters**
-- `host` (optional): target host name. Omit to invalidate all hosts.";
+- `host` (required): exact target host name.";
 
 // scout: simple actions
 
@@ -336,7 +336,7 @@ Peek at a file or directory on a host.
 - `host` (required): target host name.
 - `path` (required): absolute path to peek at.
 - `tree` (bool, optional): emit a depth-limited directory tree.
-- `depth` (int, optional): tree depth [1, 20] (default 3).";
+- `depth` (int, optional): tree depth [1, 10] (default 3).";
 
 pub(super) const SCOUT_FIND: &str = "\
 Glob search for files on a host.
@@ -383,7 +383,7 @@ Execute an allowlisted command on a host. **Destructive — requires confirmatio
 - `command` (required): command name from allowlist.
 - `args` (array, optional): positional arguments (execvp-style, no shell).
 - `path` (optional): working directory (local hosts only).
-- `timeout_secs` (int, optional): per-host timeout (default 30).";
+- `timeout_secs` (int, optional): per-host timeout in seconds [1, 300] (default 30).";
 
 pub(super) const SCOUT_EMIT: &str = "\
 Run an allowlisted command across multiple hosts. **Destructive — requires confirmation.**
@@ -392,7 +392,7 @@ Run an allowlisted command across multiple hosts. **Destructive — requires con
 - `targets` (array of `{host, path?}`): target hosts.
 - `command` (required): allowlisted command name.
 - `args` (array, optional): positional arguments.
-- `timeout_secs` (int, optional): per-host timeout (default 30).";
+- `timeout_secs` (int, optional): per-host timeout in seconds [1, 300] (default 30).";
 
 pub(super) const SCOUT_BEAM: &str = "\
 Transfer one bounded file between managed hosts. **Destructive — requires confirmation.**

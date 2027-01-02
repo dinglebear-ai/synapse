@@ -22,6 +22,36 @@ pub(super) fn tool_result_from_text(text: String) -> Result<CallToolResult, Erro
     Ok(CallToolResult::success(vec![ContentBlock::text(text)]))
 }
 
+/// Return the named operation's existing service value as structured content,
+/// keeping text compatibility when both copies fit the response budget.
+pub(super) fn typed_tool_result(text: String, value: Value) -> Result<CallToolResult, ErrorData> {
+    let mut result = CallToolResult::success(vec![ContentBlock::text(
+        token_limit::truncate_if_needed(&text),
+    )]);
+    result.structured_content = Some(serde_json::json!({"result":value,"truncated":false}));
+    let fits = |result: &CallToolResult| {
+        serde_json::to_vec(result)
+            .is_ok_and(|encoded| encoded.len() <= token_limit::MAX_RESPONSE_BYTES)
+    };
+    if fits(&result) {
+        return Ok(result);
+    }
+    result.content = vec![ContentBlock::text("See structuredContent for the result.")];
+    if fits(&result) {
+        return Ok(result);
+    }
+    let notice = "The operation completed but the result exceeds the response size limit. Narrow a read query; do not repeat a write just to retrieve its output.";
+    result.structured_content = Some(serde_json::json!({"truncated":true,"notice":notice}));
+    result.content = vec![
+        ContentBlock::text(token_limit::truncate_if_needed(&text)),
+        ContentBlock::text(notice),
+    ];
+    if !fits(&result) {
+        result.content = vec![ContentBlock::text(notice)];
+    }
+    Ok(result)
+}
+
 pub(super) fn tool_error_result(action: &str, error: &str) -> CallToolResult {
     let payload = serde_json::json!({
         "error": {

@@ -6,6 +6,7 @@
 mod atomic;
 pub mod help;
 mod help_topics;
+mod output;
 mod prompts;
 pub(crate) mod resources;
 mod response;

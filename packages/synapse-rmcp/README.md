@@ -199,6 +199,19 @@ first; `plugins/README.md` maps each plugin option to its variable. Re-run
 
 ## MCP Tool Reference
 
+The MCP initialize response identifies the server as **Synapse**: inspect and
+manage configured hosts, Docker, Compose, logs, ZFS and files over MCP and CLI.
+The configured server name and runtime version remain unchanged. Its
+instructions direct clients to `scout_nodes` for host discovery, the exact
+per-operation tool schema, `flux_help`/`scout_help` and the
+`synapse://hosts`/`synapse://compose/projects` resources for context. They
+recommend read-only inspection before changes, explicit authorization and
+confirmation for writes and destructive operations, and respecting file roots,
+command allowlists, platform limits and authentication scopes; a denied
+operation should not be retried through another route. Mounted HTTP static
+tokens are read-only, OAuth write calls require `synapse:write`, and stdio or
+an isolated trusted gateway rely on their respective trust boundaries.
+
 Synapse exposes two operation families:
 
 - `flux`: Docker daemon, container, host, and Compose operations.
@@ -210,6 +223,19 @@ Each operation has a dedicated tool and a focused input schema. There are
 Omit `action` and `subaction`; the name fixes the route. Refresh your client
 catalog after upgrading. Existing clients can still call the old `flux` and
 `scout` routers, but they no longer appear in `tools/list`. CLI and REST are unchanged.
+
+Each named MCP tool advertises its operation-specific `outputSchema` and
+returns a matching structured content object. The `result` field preserves
+the existing service result, including named host lists, rows, status and
+partial-failure information. Help can return either its index or topic text.
+Nested Docker API models preserve daemon-defined extension fields. The
+`truncated` flag on the outer envelope indicates a response-size limit, not
+whether the service result itself contains partial/truncated data. If the
+structured result cannot fit the response budget, the envelope instead
+contains `truncated: true` and a `notice`; a write must not be retried just to
+retrieve its response. Execution errors retain their existing error envelope.
+Rendered text is retained when it fits alongside the structured result.
+The legacy router tools continue to return their historical text format.
 
 ```json
 {"name":"flux_docker_info","arguments":{}}
