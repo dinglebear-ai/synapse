@@ -109,16 +109,14 @@ admin_email = ""
 
 # Path to the SQLite database for OAuth sessions and client registrations.
 # SYNAPSE_MCP_AUTH_SQLITE_PATH env var overrides this.
-# In Docker, /data is bind-mounted from ~/.synapse on the host. For bare-metal,
-# change to ~/.synapse/auth.db.
-sqlite_path = "/data/auth.db"
+# Default: auth.db in the settings folder, ~/.synapse. In Docker that is /data.
+# sqlite_path = "/data/auth.db"
 
 # Path to the RS256 private key for JWT signing.
 # SYNAPSE_MCP_AUTH_KEY_PATH env var overrides this.
 # Auto-generated on first run if it doesn't exist.
-# In Docker, /data is bind-mounted from ~/.synapse on the host. For bare-metal,
-# change to ~/.synapse/auth-jwt.pem.
-key_path = "/data/auth-jwt.pem"
+# Default: auth-jwt.pem in the settings folder, ~/.synapse. In Docker that is /data.
+# key_path = "/data/auth-jwt.pem"
 
 # How long issued access tokens are valid (seconds).
 # SYNAPSE_MCP_AUTH_ACCESS_TOKEN_TTL_SECS env var overrides this.
@@ -164,7 +162,8 @@ allowed_client_redirect_uris = []
 #
 #   1. SYNAPSE_HOSTS_CONFIG env — inline JSON array of host objects.
 #   2. SYNAPSE_CONFIG_FILE env  — path to a JSON file ({ "hosts": [ ... ] }).
-#   3. ./synapse.config.json, then ~/.config/synapse/hosts.json, etc.
+#   3. ./synapse.config.json, then ~/.config/synapse-mcp/config.json, then
+#                                 ~/.synapse-mcp.json.
 #   4. ~/.ssh/config            — AUTO-DISCOVERED. Every concrete (non-wildcard)
 #                                 Host block with a HostName becomes an SSH host,
 #                                 inheriting User / Port / IdentityFile. This is

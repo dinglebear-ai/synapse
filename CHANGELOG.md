@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scout_logs_dmesg` works. It used an option that `dmesg` doesn't have.
 - A long `dmesg`, `syslog` or `auth` log keeps its newest lines. Over 16 KB it kept the oldest, and the newest were missing.
 - A command that Synapse runs on its own computer can no longer read the messages of the app that started Synapse.
+- `setup repair` changes only its own settings in `.env`. It used to drop every other line, such as `SYNAPSE_MCP_ALLOWED_HOSTS`.
+- `setup check` no longer asks for a password when only your own computer can reach Synapse.
+- `doctor` no longer fails because `synapse` isn't in PATH. It isn't needed there with npx or Docker.
+- Without Docker, sign-ins are kept in `~/.synapse`. Files that an older version left in `/data` stay in use.
+- The plugin's server monitor starts again in Claude Code. It watches the server on your own computer, and stays quiet if none has run there.
+- The help for `flux_docker_pull` no longer says that it asks first.
 - Map `scout ps sort=mem` to GNU `ps`'s `%mem` field and report command failures instead of returning empty successful results.
 - List every `flux host` subaction in the MCP tool description used by catalog discovery.
 - Preserve current Flux and Scout payload data in default Markdown responses, including directory trees and container results.

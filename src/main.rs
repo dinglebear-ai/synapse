@@ -180,10 +180,14 @@ async fn run_cli(args: Vec<String>) -> Result<()> {
             // MCP port, auth mode, etc. — intercept here before service construction.
             cli::doctor::run_doctor(&config, json).await
         }
-        Some(cli::Command::Watch { url, interval }) => {
+        Some(cli::Command::Watch {
+            url,
+            interval,
+            quiet_until_up,
+        }) => {
             // Watch needs the MCP port to build the default URL but no service layer.
             let base = url.unwrap_or_else(|| format!("http://localhost:{}", config.mcp.port));
-            cli::watch::run_watch(&base, interval).await
+            cli::watch::run_watch(&base, interval, quiet_until_up).await
         }
         Some(cli::Command::Setup(command)) => cli::run_setup(&config, command).await,
         Some(cmd) => cli::run(cmd).await,

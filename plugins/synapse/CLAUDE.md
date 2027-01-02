@@ -54,7 +54,7 @@ none of this; `mcp.json` reads the plugin settings directly.
 monitors must not assume a bundled binary in the plugin directory, and must not
 reference a wrapper script under `hooks/`.
 
-The monitor command uses `${user_config.server_url}` substitution — this is resolved at runtime from the user's plugin settings. Do not hardcode URLs in `monitors.json`.
+The monitor command must not use `${user_config.*}`: Claude Code refuses it in monitors. `synapse watch` takes the port from Synapse's own settings.
 
 When adding a new monitor: add an entry to `monitors.json` invoking the `synapse`
 binary from PATH. Note that the old `watch.sh` wrapper exited 0 when the binary

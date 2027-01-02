@@ -105,7 +105,7 @@ pub(super) fn apply_dotenv_file(
     Ok(())
 }
 
-pub(super) fn parse_dotenv(
+pub(crate) fn parse_dotenv(
     contents: &str,
     path: &std::path::Path,
 ) -> anyhow::Result<Vec<(String, String)>> {
